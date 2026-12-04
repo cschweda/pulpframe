@@ -13,6 +13,17 @@ PulpFrame is a free, open-source comic book library and reader that runs entirel
 
 > **Status:** Planning. Phase 0 (technical spike) is next. Desktop Chrome and Edge are the first target; a desktop app built from the same code comes later.
 
+## How it's hosted
+
+PulpFrame's reader is a static web app served from a DigitalOcean droplet. **Comics are never uploaded or stored on the server.** The app reads them straight from your own disk in the browser.
+
+The droplet also runs a few small services around the reader:
+
+- **Demo library** (Phase 1): a handful of public-domain comics and pulps so you can try PulpFrame before connecting your own folders.
+- **Privacy-friendly analytics** (Phase 1): anonymous page views only, self-hosted.
+- **Sync** (Phase 5, opt-in): carries your reading progress and panel corrections between computers. It stores only small progress data, never comic files.
+- **Shared panel maps** (later, opt-in): share corrected panel layouts so others with the same scan get accurate frame view. Only panel coordinates are stored.
+
 ## Docs
 
 - [Design document](docs/design.md)
