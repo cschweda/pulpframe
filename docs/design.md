@@ -3,7 +3,7 @@
 **Name:** PulpFrame — pulpframe.com (registered December 4, 2026)
 **Author:** Christopher Schweda
 **Status:** Draft v0.5 — December 4, 2026 (review recommendations added; see §14. v0.4 moved hosting to a DigitalOcean droplet; see §3)
-**License intent:** Free and open source (give-away project)
+**License:** MIT (decided December 4, 2026; see `LICENSE`). Free and open source (give-away project).
 
 ---
 
@@ -222,7 +222,7 @@ Given your ADA/Title II work, this should be a strength rather than an afterthou
 | **6 — Later / maybe** | Mobile apps (Tauri mobile or wrapper), optional metadata lookup, optional shared panel maps keyed by fingerprint. | — |
 
 **Phase 0 measurement.** The "≥80% of standard-grid pages right" target needs a fixed yardstick before the detector is written:
-- A labelled test set of about 50 pages, mostly public-domain newsprint scans, with the correct panel boxes and reading order drawn by hand and checked into `packages/panels/fixtures/` (copyrighted pages stay in a local, git-ignored folder).
+- A labelled test set of about 50 pages, mostly public-domain newsprint scans, with the correct panel boxes and reading order drawn by hand and checked into `packages/panels/fixtures/`. Copyrighted pages and their labels stay in the git-ignored `local-comics/` folder. A small labelling page (built in Phase 0) is used to draw the boxes.
 - A page counts as **correct** when every true panel is matched by a detected box with IoU (intersection over union) ≥ 0.85, there are no extra boxes, and the reading order matches. Non-story pages count as correct when they fall back to whole-page view.
 - A script that scores the detector against the set, so every detector change reports a number.
 
@@ -294,7 +294,7 @@ packages/store      Store adapters + schema migrations
 | Page order shifts | Panel maps attached to the wrong pages if natural-sort logic changes | Store `page_name` with `page_index` (§5); version the sort function. |
 | Two tabs open | The `opfs-sahpool` SQLite mode allows one connection; a second tab fails or corrupts state | Use a Web Lock to elect one tab as the database owner; other tabs show "PulpFrame is open in another tab" with a "Use here" button. Revisit if Phase 0 picks the `opfs` mode (which needs COOP/COEP, §3). |
 | Desktop storage differs | OPFS-backed SQLite may not work in Tauri's WebKit views | `Store` interface with a native `TauriStore` (§11). |
-| Undecided license | Can't tell which dependencies are allowed; blocks publishing `packages/panels` | Decide before Phase 0 code (§14). |
+| Dependency licenses | A GPL/AGPL or non-free dependency would conflict with the MIT license | Only MIT-compatible dependencies (MIT, BSD, Apache-2.0, ISC, zlib, public domain); check each before adding it (§14). |
 
 ---
 
@@ -322,12 +322,12 @@ Conan and Sgt. Rock are copyrighted, so they're fine for Chris's own local testi
 
 ## 14. Review recommendations and open decisions (December 4, 2026)
 
-A review of v0.4 led to the changes marked in §2, §3, §5, §7.1, §8, §10, §11 and §12. These decisions are still open and should be settled at the point noted.
+A review of v0.4 led to the changes marked in §2, §3, §5, §7.1, §8, §10, §11 and §12. Decision 2 is settled; the rest are open and should be settled at the point noted.
 
 | # | Decision | Recommendation | Settle by |
 |---|---|---|---|
 | 1 | **How sync identifies a user** without turning PulpFrame into an account system | An anonymous sync code (a long random key shown once, entered on the second computer, like a password-manager recovery code), or a passkey. No email, no username. Encrypt the synced data in the browser with a key derived from the code, so the droplet stores only ciphertext keyed by an opaque ID. That keeps "your data is yours" true even for sync. | Before the landing page makes privacy promises (Phase 1), even though sync ships in Phase 5. |
-| 2 | **License** | MIT or Apache-2.0 for the whole repo, so `packages/panels` can be published and reused freely. It also rules out dependencies with non-open licenses (for example the official unRAR source; libarchive's own RAR reader is BSD-licensed). | Before Phase 0 code. |
+| 2 | **License** | **Decided: MIT** for the whole repo, so `packages/panels` can be published and reused freely. Dependencies must be MIT-compatible (MIT, BSD, Apache-2.0, ISC, zlib, public domain): no GPL/AGPL and not the official unRAR source; libarchive's own RAR reader (BSD) is fine. | Done (December 4, 2026). |
 | 3 | **SQLite OPFS mode** (`opfs` vs `opfs-sahpool`) | Start with `opfs-sahpool` (no special headers, fastest) plus the single-owner-tab lock in §12. Switch to `opfs` only if multi-tab use turns out to matter. | Phase 0. |
 | 4 | **Solid-archive cache size** | Default cap around 2 GB, adjustable in settings, with a "clear cache" button. | Phase 0 benchmark. |
 | 5 | **Public voice of this document** | The repo is public, but parts of this doc are written as a private memo (personal collection, personal habits, named copyrighted titles). Before the first public announcement, reword those passages in neutral terms ("the author's test collection", "1970s–80s newsprint titles") or move them to a private notes file. | Before Phase 1 launch. |

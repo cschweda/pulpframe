@@ -35,7 +35,7 @@ The social-sharing image lives in `public/og-image.jpg`. Its source is `design/o
 
 ## License
 
-To be decided before the first release.
+PulpFrame's code is released under the [MIT License](LICENSE). The bundled fonts in `design/fonts/` keep their own SIL Open Font License.
 
 ---
 
