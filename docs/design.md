@@ -2,7 +2,7 @@
 
 **Name:** PulpFrame — pulpframe.com (registered December 4, 2026)
 **Author:** Christopher Schweda
-**Status:** Draft v0.3 — December 4, 2026 (name chosen; see §13)
+**Status:** Draft v0.4 — December 4, 2026 (hosting moved to a DigitalOcean droplet; see §3)
 **License intent:** Free and open source (give-away project)
 
 ---
@@ -39,8 +39,8 @@ The web version comes first and gets perfected first. A downloadable desktop app
 
 ## 3. The key architecture decision: no server for comics
 
-### Why not a DigitalOcean droplet?
-A server on a droplet **can't read files on your computer**. For it to serve your comics, the files would have to be uploaded to the droplet (or reached through a tunnel to your home network). That breaks the give-away goal in two ways:
+### Why comics never go to the server
+The site is hosted on a DigitalOcean droplet, but a server **can't read files on your computer**. For it to serve your comics, the files would have to be uploaded to the droplet (or reached through a tunnel to your home network). That breaks the give-away goal in two ways:
 - Each user would need their own server, or you'd end up hosting other people's comics, with the storage cost and copyright exposure that comes with it.
 - Every user would face a setup step, which works against "dead simple."
 
@@ -49,7 +49,7 @@ The web version is a **static single-page app**. The browser downloads the app's
 
 ```
 ┌──────────────────────────────┐        app code only (HTML/JS/WASM)
-│  Netlify (static hosting)    │ ───────────────────────────────────┐
+│  DO droplet (Nginx, static)  │ ───────────────────────────────────┐
 └──────────────────────────────┘                                    ▼
                                          ┌──────────────────────────────────────┐
                                          │  User's browser (Chrome/Edge)        │
@@ -62,13 +62,13 @@ The web version is a **static single-page app**. The browser downloads the app's
                                                         │ File System Access API
                                                         │ (read-only directory handles)
                                          ┌──────────────▼───────────────────────┐
-                                         │  User's own folders / NAS mounts     │
+                                         │  User's own folders on local disk    │
                                          │  CBZ · CBR · CB7 · PDF · image dirs  │
                                          └──────────────────────────────────────┘
 ```
 
 **What this gives you:**
-- **Netlify works.** The site is static files, so hosting is nearly free and there's no droplet to maintain. The DigitalOcean droplet isn't needed at all.
+- **Cheap, simple hosting.** The reader is static files served by Nginx on the droplet (provisioned with Laravel Forge). The droplet hosts the app, never anyone's comics.
 - **Nothing to store or moderate.** You never hold anyone's comics or personal data.
 - **Easy to give away.** Users visit a URL, or run `pnpm build` and host it themselves.
 
@@ -82,6 +82,20 @@ Plan for that:
 
 > Before Phase 1 starts, re-check current browser support and how Chrome handles persistent folder permissions. This is the part of the design most likely to change.
 
+### What the droplet is for
+The droplet serves the static reader, and later runs a few small services **around** it. None of them ever receive comic files.
+
+| Service | Phase | What it stores | Notes |
+|---|---|---|---|
+| Static site (Nginx) | 1 | App code only | Sets security and caching headers. If the SQLite `opfs` mode is used, Nginx must send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; the `opfs-sahpool` mode needs neither (single tab only). Decide in Phase 0. |
+| Demo library | 1 | A few public-domain comics and pulps | Lets visitors try PulpFrame before connecting their own folders. Needs a read-only URL adapter (`HttpSource`, §11) used only for the demo. |
+| Self-hosted analytics | 1 | Anonymous page views | Umami or self-hosted Plausible on the same droplet. |
+| Sync service | 5 | Reading progress and panel corrections, keyed by file fingerprint | Small Node service + SQLite. A few KB per user. Opt-in. |
+| Shared panel maps | 6 (optional) | Panel box coordinates only, keyed by fingerprint | Opt-in and anonymous, since fingerprints could reveal what someone owns. |
+| Metadata proxy | 6 (optional) | Cached series/issue/year lookups | Keeps the API key server-side; check the API's terms first. |
+
+**Operations:** HTTPS via Forge (Let's Encrypt). Build with GitHub Actions (`pnpm generate`) and copy the output to the droplet rather than building on the server. Add the site to UptimeRobot. If traffic grows, put Cloudflare's free tier in front for caching and a global CDN. Desktop installers (Phase 4) go on GitHub Releases rather than the droplet.
+
 ---
 
 ## 4. Tech stack
@@ -89,7 +103,7 @@ Plan for that:
 | Layer | Choice | Notes |
 |---|---|---|
 | Framework | **Nuxt 4 + Nuxt UI v4**, TypeScript, pnpm | `ssr: false` (SPA). Static output via `nuxt generate`. |
-| Hosting | **Netlify** (static) | No functions needed. |
+| Hosting | **DigitalOcean droplet** via Laravel Forge, Nginx | Static files for the reader; small Node + SQLite services added in later phases (§3). |
 | Local database | **SQLite compiled to WASM**, persisted in OPFS | Keeps your SQLite-first habit. Runs in a worker. |
 | CBZ / ZIP | zip.js or fflate | Prefer random-access reading so a 300 MB file isn't loaded all at once. |
 | CBR / RAR / CB7 | libarchive compiled to WASM (e.g., `libarchive.js` / `libarchive-wasm`) | Handles RAR4, RAR5, 7-Zip. Runs in a Web Worker. |
@@ -192,11 +206,11 @@ Given your ADA/Title II work, this should be a strength rather than an afterthou
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0 — Spike** (1–2 wks) | Prove the hard parts: folder picking with a saved connection, reading CBZ and CBR in a worker, SQLite-WASM in OPFS, prototype panel detector on 50 sample pages. | Can open a 300 MB CBR and turn pages smoothly; detector gets ≥80% of standard-grid pages right. |
-| **1 — Web MVP** | Multiple libraries, scanning, covers, series/folder browsing, full-page reader (single/spread, left to right), progress, settings, demo library. Chrome/Edge desktop. | Reads Chris's ~250-issue collection comfortably for a week; full scan under a minute. |
+| **1 — Web MVP** | Multiple libraries, scanning, covers, series/folder browsing, full-page reader (single/spread, left to right), progress, settings, demo library served from the droplet. Chrome/Edge desktop. | Reads Chris's ~250-issue collection comfortably for a week; full scan under a minute. |
 | **2 — Frame view** | Background detection (tuned for older scanned newsprint), cached panel maps, guided reader, panel editor, export/import of panel maps as JSON. | Guided reading is preferred over page view on a laptop screen for most issues. |
 | **3 — Polish & reach** | Session-only mode for Firefox/Safari, offline support (PWA), performance tuning for libraries of 10k+ issues, full accessibility audit, docs site. | WCAG 2.2 AA audit passes; 10k-issue library scans and browses without lag. |
 | **4 — Desktop app** | Tauri 2 wrapper around the same SPA, with a native file-system adapter. Optional "read on my tablet" mode: the desktop app serves your library over your home network, with nothing going to the cloud. | Feature parity with web; installers for macOS, Windows, Linux. |
-| **5 — Sync & manga** | Progress and panel-map sync between Chris's computers (start with export/import; then a sync method that keeps comics local and moves only small progress data). Right-to-left manga reading and reading order. | Progress follows Chris from desktop to laptop. |
+| **5 — Sync & manga** | Progress and panel-map sync between Chris's computers (start with export/import; then an opt-in sync service on the droplet that moves only small progress data, never comics). Right-to-left manga reading and reading order. | Progress follows Chris from desktop to laptop. |
 | **6 — Later / maybe** | Mobile apps (Tauri mobile or wrapper), optional metadata lookup, optional shared panel maps keyed by fingerprint. | — |
 
 ---
@@ -217,6 +231,7 @@ interface LibrarySource {
 FsaSource      // Chrome/Edge: File System Access API (Phase 1)
 SessionSource  // Firefox/Safari: webkitdirectory, per-session (Phase 3)
 TauriSource    // Desktop: native fs via Tauri commands (Phase 4)
+HttpSource     // Read-only demo library served from the droplet (Phase 1)
 ```
 
 The reader, catalog, panel engine and UI never touch the file system directly. Proposed layout (pnpm workspace):

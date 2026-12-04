@@ -44,7 +44,8 @@ Spike goals (each needs a small demo page and a short written result):
 
 ## Stack and conventions
 - Nuxt 4 + Nuxt UI v4, TypeScript (strict), pnpm, ssr: false, static output via
-  `nuxt generate`, deployable to Netlify.
+  `nuxt generate`, deployed as static files to a DigitalOcean droplet (Nginx via
+  Laravel Forge). No server code in Phase 0.
 - pnpm workspace layout from design.md §11: apps/web, packages/core, packages/archive,
   packages/panels, packages/sources. Put file access behind the LibrarySource interface
   (implement only FsaSource now).
