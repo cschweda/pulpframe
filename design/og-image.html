@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Anton;src:url(fonts/Anton-Regular.ttf)}
+@font-face{font-family:Alfa;src:url(fonts/AlfaSlabOne-Regular.ttf)}
+@font-face{font-family:Grotesk;src:url(fonts/SpaceGrotesk.ttf)}
+@font-face{font-family:Oswald;src:url(fonts/Oswald.ttf)}
+:root{--ink:#0f0c0a;--paper:#f2e4c4;--red:#e2361f;--yellow:#f4b630;--cyan:#2fb3c2;--char:#1c1815}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1200px;height:630px;background:var(--ink);overflow:hidden;position:relative;font-family:Grotesk}
+/* sunburst */
+.rays{position:absolute;left:-300px;top:-420px;width:1300px;height:1300px;
+  background:repeating-conic-gradient(from 0deg,rgba(226,54,31,.10) 0 6deg,transparent 6deg 12deg);
+  -webkit-mask-image:radial-gradient(circle,#000 0 25%,transparent 62%)}
+/* halftone field */
+.dots{position:absolute;inset:0;
+  background:radial-gradient(circle,rgba(226,54,31,.55) 1.5px,transparent 2.2px) 0 0/11px 11px;
+  -webkit-mask-image:linear-gradient(200deg,#000 0%,rgba(0,0,0,.35) 30%,transparent 55%)}
+.dots2{position:absolute;inset:0;
+  background:radial-gradient(circle,rgba(244,182,48,.35) 1.2px,transparent 1.9px) 5px 5px/11px 11px;
+  -webkit-mask-image:linear-gradient(20deg,#000 0%,rgba(0,0,0,.25) 25%,transparent 45%)}
+.grain{position:absolute;inset:0;opacity:.16;mix-blend-mode:screen}
+.frame{position:absolute;inset:18px;border:2px solid rgba(242,228,196,.55)}
+.frame:after{content:"";position:absolute;inset:6px;border:1px solid rgba(242,228,196,.22)}
+
+/* left column */
+.left{position:absolute;left:66px;top:58px;width:600px}
+.mast{display:flex;align-items:center;gap:14px;font-family:Oswald;font-weight:600;letter-spacing:.22em;font-size:16px;color:var(--paper)}
+.mast .tag{background:var(--yellow);color:var(--ink);padding:5px 10px 4px;letter-spacing:.18em}
+.mast .vol{opacity:.6}
+h1{font-family:Anton;font-weight:400;font-size:120px;line-height:.92;color:var(--paper);margin-top:22px;letter-spacing:.01em;
+  text-shadow:5px 5px 0 var(--red),-3px -2px 0 rgba(47,179,194,.85)}
+.sub{font-family:Alfa;font-size:30px;color:var(--yellow);margin-top:20px;letter-spacing:.01em}
+.sub span{color:var(--paper)}
+.desc{font-size:21px;line-height:1.4;color:rgba(242,228,196,.78);margin-top:14px;max-width:520px}
+.chips{display:flex;gap:10px;margin-top:26px}
+.chip{font-family:Oswald;font-weight:600;font-size:17px;letter-spacing:.14em;color:var(--paper);
+  border:2px solid rgba(242,228,196,.6);padding:5px 12px 4px}
+.chip.hl{border-color:var(--yellow);color:var(--yellow)}
+.foot{position:absolute;left:66px;bottom:50px;display:flex;align-items:center;gap:18px;font-family:Oswald;font-weight:500;letter-spacing:.16em;font-size:16px;color:rgba(242,228,196,.7)}
+.foot b{font-family:Anton;font-weight:400;font-size:26px;letter-spacing:.04em;color:var(--paper)}
+.foot i{width:6px;height:6px;background:var(--red);display:inline-block;border-radius:50%}
+
+/* price box */
+.price{position:absolute;right:52px;bottom:52px;width:96px;height:96px;border-radius:50%;background:var(--red);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(12deg);
+  box-shadow:0 0 0 4px var(--ink),0 0 0 6px var(--paper);z-index:6}
+.price .a{font-family:Anton;font-size:34px;color:var(--paper);line-height:1}
+.price .b{font-family:Oswald;font-weight:600;font-size:11px;letter-spacing:.14em;color:var(--paper);margin-top:2px}
+
+/* stack of covers (library) */
+.cover{position:absolute;width:270px;height:380px;border:3px solid var(--ink);box-shadow:0 18px 40px rgba(0,0,0,.6)}
+.c1{left:905px;top:150px;transform:rotate(19deg);background:#2a1d3c}
+.c2{left:868px;top:104px;transform:rotate(12deg);background:#123a3d}
+.c3{left:880px;top:58px;transform:rotate(6deg);background:#4a1a12}
+.cover .mh{position:absolute;left:0;right:0;top:0;height:64px;font-family:Alfa;font-size:30px;color:var(--yellow);padding:12px 16px;letter-spacing:.02em}
+.c1 .mh{background:#120b1b}.c2 .mh{background:#08201f;color:var(--paper)}
+.cover .ht{position:absolute;inset:64px 0 0 0;background:radial-gradient(circle,rgba(242,228,196,.25) 2px,transparent 2.6px) 0 0/9px 9px}
+.c3 .mh{background:#1a0805;color:var(--paper);font-size:24px;padding:12px 10px 0 92px;white-space:nowrap}
+.c3 .mh small{font-family:Oswald;font-size:11px;letter-spacing:.2em;color:var(--yellow);display:block;margin-top:2px}
+.c3 .art{position:absolute;inset:64px 0 0 0;background:radial-gradient(circle at 60% 40%,#f4b630 0 18%,#e2361f 34%,#4a1a12 70%)}
+.c3 .art:before{content:"";position:absolute;inset:0;background:radial-gradient(circle,rgba(15,12,10,.55) 1.6px,transparent 2.3px) 0 0/8px 8px}
+.c3 .art:after{content:"";position:absolute;left:0;right:0;bottom:0;height:45%;background:#0f0c0a;clip-path:polygon(0 60%,18% 20%,32% 55%,50% 5%,70% 50%,85% 25%,100% 55%,100% 100%,0 100%)}
+
+/* the reading page */
+.page{position:absolute;left:640px;top:92px;width:330px;height:452px;background:#e9dcbc;transform:rotate(-5deg);
+  padding:12px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1.15fr 1fr;gap:9px;
+  box-shadow:0 24px 60px rgba(0,0,0,.75),0 0 0 2px var(--ink);z-index:4}
+.p{position:relative;overflow:hidden;border:2.5px solid #14100d;filter:brightness(.42) saturate(.8)}
+.p.on{filter:none}
+.p1{grid-column:1/3;background:linear-gradient(#f08a2c,#e2361f 70%,#7a1d10)}
+.p1:before{content:"";position:absolute;inset:0;background:radial-gradient(circle,rgba(20,16,13,.45) 1.5px,transparent 2.1px) 0 0/7px 7px}
+.p1 .sun{position:absolute;width:70px;height:70px;border-radius:50%;background:#ffd76a;left:58%;top:18%}
+.p1 .mt{position:absolute;inset:0;background:#14100d;clip-path:polygon(0 75%,15% 45%,28% 68%,46% 30%,62% 62%,78% 40%,100% 70%,100% 100%,0 100%)}
+.p1 .cap{position:absolute;left:8px;top:8px;background:var(--yellow);border:2px solid #14100d;font-family:Alfa;font-size:12px;padding:3px 7px;color:#14100d}
+.p2{background:repeating-conic-gradient(from 0deg at 50% 50%,#f2e4c4 0 5deg,#2fb3c2 5deg 10deg)}
+.p2 .burst{position:absolute;inset:14% 8%;background:var(--yellow);border:0;
+  clip-path:polygon(50% 0,60% 28%,90% 10%,74% 40%,100% 50%,74% 60%,92% 90%,60% 72%,50% 100%,40% 72%,8% 90%,26% 60%,0 50%,26% 40%,10% 10%,40% 28%);
+  display:flex;align-items:center;justify-content:center;font-family:Alfa;font-size:26px;color:var(--red);letter-spacing:.02em}
+.p3{background:linear-gradient(160deg,#173c63,#0d1f33)}
+.p3:before{content:"";position:absolute;inset:0;background:radial-gradient(circle,rgba(47,179,194,.35) 1.4px,transparent 2px) 0 0/7px 7px}
+.p3 .moon{position:absolute;width:56px;height:56px;border-radius:50%;background:#f2e4c4;right:14px;top:62px;box-shadow:0 0 24px rgba(242,228,196,.5)}
+.p3 .bal{position:absolute;left:10px;top:10px;width:104px;height:56px;background:#fff;border:2.5px solid #14100d;border-radius:50%}
+.p3 .bal:after{content:"";position:absolute;left:30px;bottom:-14px;width:18px;height:18px;background:#fff;border-right:2.5px solid #14100d;border-bottom:2.5px solid #14100d;transform:skewX(30deg) rotate(45deg)}
+.p3 .ln{position:absolute;height:5px;background:#14100d;border-radius:3px;left:28px}
+.p3 .fig{position:absolute;left:30px;bottom:0;width:60px;height:96px;background:#05090f;clip-path:polygon(38% 0,62% 0,66% 22%,86% 30%,92% 70%,78% 70%,72% 45%,70% 100%,30% 100%,28% 45%,22% 70%,8% 70%,14% 30%,34% 22%)}
+.p4{background:linear-gradient(135deg,#7a1d10 0 50%,#14100d 50%)}
+.p4:before{content:"";position:absolute;inset:0;background:radial-gradient(circle,rgba(244,182,48,.4) 1.4px,transparent 2px) 0 0/7px 7px}
+.p4 .sw{position:absolute;left:50%;top:6%;width:12px;height:90%;background:linear-gradient(90deg,#cfd7dc,#f6f8f9 50%,#9aa4aa);transform:rotate(32deg);clip-path:polygon(50% 0,100% 8%,100% 72%,100% 72%,0 72%,0 8%)}
+.p4 .hilt{position:absolute;left:calc(50% - 22px);top:64%;width:54px;height:9px;background:var(--yellow);transform:rotate(32deg)}
+.p5{background:linear-gradient(90deg,#14100d,#2a1d3c)}
+.p5:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(100deg,transparent 0 14px,rgba(242,228,196,.18) 14px 16px)}
+.p5 .cap{position:absolute;right:8px;bottom:8px;background:var(--yellow);border:2px solid #14100d;font-family:Alfa;font-size:13px;padding:4px 8px;color:#14100d}
+
+/* frame-view highlight (over panel 3, in page space) */
+.focus{position:absolute;z-index:5;border:3px solid var(--yellow);box-shadow:0 0 0 2px var(--ink),0 0 28px rgba(244,182,48,.7);pointer-events:none}
+.hud{position:absolute;left:712px;top:556px;z-index:7;display:flex;align-items:center;gap:12px;background:rgba(15,12,10,.92);
+  border:2px solid var(--yellow);padding:7px 14px;font-family:Oswald;font-weight:600;font-size:16px;letter-spacing:.16em;color:var(--paper)}
+.hud .arr{color:var(--yellow);font-size:14px}
+</style></head>
+<body>
+<div class="rays"></div><div class="dots"></div><div class="dots2"></div>
+<svg class="grain" width="1200" height="630"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 .9  0 0 0 0 .8  0 0 0 .55 0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>
+<div class="frame"></div>
+
+<div class="left">
+  <div class="mast"><span class="tag">COMIC BOOK LIBRARY &amp; READER</span><span class="vol">VOL. 1 · NO. 1</span></div>
+  <h1>PULPFRAME</h1>
+  <div class="sub">Page by page. <span>Or frame by frame.</span></div>
+  <div class="desc">Point it at your folders of comics and old pulp magazines. Your whole collection, in full color, right in the browser.</div>
+  <div class="chips"><span class="chip hl">CBZ</span><span class="chip hl">CBR</span><span class="chip hl">CB7</span><span class="chip hl">PDF</span><span class="chip">FULL COLOR</span></div>
+</div>
+<div class="foot"><b>pulpframe.com</b><i></i><span>YOUR FILES NEVER LEAVE YOUR COMPUTER</span></div>
+
+<div class="price"><div class="a">FREE</div><div class="b">OPEN SOURCE</div></div>
+
+<div class="cover c1"><div class="mh">TERROR</div><div class="ht"></div></div>
+<div class="cover c2"><div class="mh">BATTLE ACES</div><div class="ht"></div></div>
+<div class="cover c3"><div class="mh">DREAD YARNS<small>A PULP MAGAZINE · 25¢</small></div><div class="art"></div></div>
+
+<div class="page">
+  <div class="p p1"><div class="sun"></div><div class="mt"></div><div class="cap">DAWN, IN THE HILLS…</div></div>
+  <div class="p p2"><div class="burst">KRAK!</div></div>
+  <div class="p p3 on" id="target"><div class="moon"></div><div class="bal"></div>
+    <div class="ln" style="top:24px;width:64px"></div><div class="ln" style="top:35px;width:52px;left:34px"></div><div class="ln" style="top:46px;width:40px;left:40px"></div>
+    <div class="fig"></div></div>
+  <div class="p p4"><div class="sw"></div><div class="hilt"></div></div>
+  <div class="p p5"><div class="cap">MEANWHILE…</div></div>
+</div>
+<div class="focus" id="focus"></div>
+<div class="hud"><span class="arr">◀</span>FRAME 3 / 5<span class="arr">▶</span></div>
+
+<script>
+// place focus ring around panel 3 using its rotated bounding box
+const t=document.getElementById('target'), f=document.getElementById('focus'), pg=document.querySelector('.page');
+const pr=pg.getBoundingClientRect();
+// panel position within page (unrotated) then apply same rotation around page center
+const w=t.offsetWidth,h=t.offsetHeight,x=t.offsetLeft,y=t.offsetTop;
+f.style.width=(w+14)+'px';f.style.height=(h+14)+'px';
+f.style.left=(pg.offsetLeft+x-7)+'px';f.style.top=(pg.offsetTop+y-7)+'px';
+f.style.transformOrigin=`${pg.offsetWidth/2-x+7}px ${pg.offsetHeight/2-y+7}px`;
+f.style.transform='rotate(-5deg)';
+</script>
+</body></html>
