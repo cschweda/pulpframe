@@ -9,8 +9,8 @@ background. Read docs/design.md in full before doing anything — it is the sour
 
 ## What PulpFrame is
 A static web app that reads comics (CBZ, CBR, CB7, PDF, folders of images) straight from
-the user's own disk via the browser's File System Access API. Nothing is uploaded; there
-is no backend. Two reading modes: full page, and guided frame-by-frame (panel) view.
+the user's own disk via the browser's File System Access API. Nothing is uploaded, and
+Phase 0 has no backend (small opt-in services come in later phases). Two reading modes: full page, and guided frame-by-frame (panel) view.
 Desktop Chrome/Edge first. A Tauri desktop app comes much later from the same code.
 
 ## This task: Phase 0 spike ONLY
@@ -25,7 +25,10 @@ Spike goals (each needs a small demo page and a short written result):
    Blob.slice where possible) and CBR/CB7 (a libarchive WASM build). List pages in
    natural sort order and return one page as a Blob without loading the whole archive
    into memory when avoidable. Benchmark a large (~300 MB) CBR and report memory/time.
-3. PDF pages — render a page with pdf.js to an image.
+   Test a SOLID RAR and a solid 7z on purpose (see design.md §12): measure time to the
+   first page and to a page near the end, and try the extract-once-to-OPFS cache.
+3. PDF pages — for scanned PDFs, try extracting each page's embedded JPEG directly (no
+   re-encoding); fall back to rendering with pdf.js when a page isn't a single image.
 4. Local database — SQLite compiled to WASM, persisted in OPFS, running in a worker.
    Create the tables from design.md §5 and round-trip a record. Request persistent
    storage (navigator.storage.persist()).
@@ -40,7 +43,8 @@ Spike goals (each needs a small demo page and a short written result):
    back to "whole page" when confidence is low. Draw detected boxes over the page in a
    debug view, and add a guided demo that animates a CSS transform from panel to panel
    (instant switch when prefers-reduced-motion is set). Target: ≥80% of standard-grid
-   pages correct on my test set.
+   pages correct on my test set, using the labelled set and "correct" definition in
+   design.md §10 (Phase 0 measurement). Store panel boxes as fractions of the page (0–1).
 
 ## Stack and conventions
 - Nuxt 4 + Nuxt UI v4, TypeScript (strict), pnpm, ssr: false, static output via

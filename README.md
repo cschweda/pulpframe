@@ -1,12 +1,12 @@
+![PulpFrame](public/og-image.jpg)
+
 # PulpFrame
 
 **Read your comics frame by frame.**
 
-![PulpFrame](public/og-image.jpg)
-
 PulpFrame is a free, open-source comic book library and reader that runs entirely in your browser. Point it at your folders of comics (and old pulp magazines), then read them page by page or in a guided, panel-by-panel frame view, in full color.
 
-- **Your files never leave your computer.** PulpFrame reads comics straight from your disk. Nothing is uploaded and there are no accounts.
+- **Your files never leave your computer.** PulpFrame reads comics straight from your disk. Nothing is uploaded, and reading needs no account. (Optional sync, planned for later, will carry only small progress data and never comic files.)
 - **Multiple libraries.** Add as many folders as you like.
 - **Formats:** CBZ, CBR, CB7, PDF and folders of images.
 - **Frame view that remembers.** Panels are detected once, cached, and can be corrected by hand.

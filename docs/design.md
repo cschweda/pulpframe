@@ -2,7 +2,7 @@
 
 **Name:** PulpFrame — pulpframe.com (registered December 4, 2026)
 **Author:** Christopher Schweda
-**Status:** Draft v0.4 — December 4, 2026 (hosting moved to a DigitalOcean droplet; see §3)
+**Status:** Draft v0.5 — December 4, 2026 (review recommendations added; see §14. v0.4 moved hosting to a DigitalOcean droplet; see §3)
 **License intent:** Free and open source (give-away project)
 
 ---
@@ -28,7 +28,8 @@ The web version comes first and gets perfected first. A downloadable desktop app
 
 ### Non-goals (for now)
 - Hosting, storing or streaming anyone's comics.
-- User accounts, cloud sync or social features.
+- Required user accounts. Reading never needs an account; the opt-in sync service (Phase 5) needs some way to identify a user's data, decided in §14.
+- Social features.
 - Buying comics or handling DRM.
 - Fetching metadata from online databases such as ComicVine (possible later).
 - Mobile phone apps (see Phase 6).
@@ -69,8 +70,8 @@ The web version is a **static single-page app**. The browser downloads the app's
 
 **What this gives you:**
 - **Cheap, simple hosting.** The reader is static files served by Nginx on the droplet (provisioned with Laravel Forge). The droplet hosts the app, never anyone's comics.
-- **Nothing to store or moderate.** You never hold anyone's comics or personal data.
-- **Easy to give away.** Users visit a URL, or run `pnpm build` and host it themselves.
+- **Nothing to store or moderate.** You never hold anyone's comics. The reader itself stores no personal data on the server; only the opt-in services below (sync, shared panel maps) hold small amounts of data, and only for users who turn them on.
+- **Easy to give away.** Users visit a URL, or run `pnpm generate` and host the static output themselves.
 
 ### The trade-off to accept
 Only Chromium-based browsers can pick a folder and keep access to it. `showDirectoryPicker()` works in **Chrome, Edge, Opera and Chrome for Android**. Firefox and Safari don't support it, and both vendors have publicly opposed the API, so support isn't expected soon.
@@ -89,7 +90,7 @@ The droplet serves the static reader, and later runs a few small services **arou
 |---|---|---|---|
 | Static site (Nginx) | 1 | App code only | Sets security and caching headers. If the SQLite `opfs` mode is used, Nginx must send `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; the `opfs-sahpool` mode needs neither (single tab only). Decide in Phase 0. |
 | Demo library | 1 | A few public-domain comics and pulps | Lets visitors try PulpFrame before connecting their own folders. Needs a read-only URL adapter (`HttpSource`, §11) used only for the demo. |
-| Self-hosted analytics | 1 | Anonymous page views | Umami or self-hosted Plausible on the same droplet. |
+| Self-hosted analytics | 1 | Anonymous page views | Prefer Umami (Node + Postgres/MySQL, light). Self-hosted Plausible needs ClickHouse and wants ~2 GB+ RAM, which means a bigger droplet. |
 | Sync service | 5 | Reading progress and panel corrections, keyed by file fingerprint | Small Node service + SQLite. A few KB per user. Opt-in. |
 | Shared panel maps | 6 (optional) | Panel box coordinates only, keyed by fingerprint | Opt-in and anonymous, since fingerprints could reveal what someone owns. |
 | Metadata proxy | 6 (optional) | Cached series/issue/year lookups | Keeps the API key server-side; check the API's terms first. |
@@ -129,13 +130,19 @@ issue        id, library_id, rel_path, file_name, size, mtime,
 progress     issue_id, page_index, panel_index, mode ('page'|'panel'),
              finished (bool), updated_at
 
-panel_map    fingerprint, page_index, panels_json, source ('auto'|'edited'),
-             detector_version, updated_at
+panel_map    fingerprint, page_index, page_name, panels_json,
+             source ('auto'|'edited'), detector_version, updated_at
 
 settings     key, value_json
 ```
 
 **Fingerprint.** Each file gets a fingerprint from its size plus a hash of its first and last 64 KB. Progress and panel edits attach to the fingerprint, not the path. That means they **survive renames and moves**, carry over between the web and desktop versions, and could someday be shared between users (§11).
+
+**When the fingerprint changes.** Tagging tools such as ComicTagger rewrite a CBZ when they add `ComicInfo.xml`, which changes the archive's last 64 KB and so its fingerprint. Without a fallback, that issue's progress and panel edits would be orphaned. On rescan, if a file at a known path has a new fingerprint but the same page count and page names, re-link its progress and panel maps to the new fingerprint (and keep the old one as an alias).
+
+**Panel maps are tied to page names, not just positions.** `page_index` comes from the natural-sort order of the files inside the archive; if that sort logic ever changes, indexes shift and panels land on the wrong pages. Store the page's file name inside the archive (`page_name`) alongside the index, and match on it when they disagree.
+
+**Panel coordinates are fractions of the page (0–1), not pixels,** so a map still fits a re-scan of the same issue at a different resolution, and shared maps (§10, Phase 6) work across copies.
 
 **Directory handles** can't be stored in SQLite, so they go in IndexedDB, keyed by `library.handle_ref`.
 
@@ -159,7 +166,7 @@ settings     key, value_json
 ### 7.1 Full page
 - Fit width, fit height, fit page, or 100%.
 - Single page or double-page spread, with automatic detection of wide spread pages.
-- Left-to-right or right-to-left (manga), set per issue and remembered.
+- Left-to-right in the MVP. Right-to-left (manga), set per issue and remembered, comes in Phase 5 (§13, decision 4).
 - Navigate with keyboard, click/tap zones, swipe and the mouse wheel. A page scrubber shows thumbnails.
 - Preload the next 2–3 pages so page turns are instant.
 
@@ -184,6 +191,7 @@ settings     key, value_json
 ## 8. Color and image fidelity
 
 - Pages are displayed from the **original image bytes** through `<img>` and object URLs. Canvas is used only for detection and thumbnails, never for what's shown on screen.
+- **The one exception is PDF.** pdf.js draws pages onto a canvas. Most comic PDFs are just one scanned JPEG per page, so first try extracting that embedded image directly and showing its original bytes; fall back to rendering with pdf.js only when a page isn't a single image (vector art, text, mixed content).
 - Embedded color profiles are honored wherever the browser supports them, and wide-gamut screens are left to show the image as created.
 - Supported formats: JPEG, PNG, GIF, WebP, AVIF, and JPEG XL where the browser supports it (show a clear notice where it doesn't).
 - No forced sharpening, filtering or recompression. Optional display filters such as brightness are off by default and never change the file.
@@ -213,6 +221,11 @@ Given your ADA/Title II work, this should be a strength rather than an afterthou
 | **5 — Sync & manga** | Progress and panel-map sync between Chris's computers (start with export/import; then an opt-in sync service on the droplet that moves only small progress data, never comics). Right-to-left manga reading and reading order. | Progress follows Chris from desktop to laptop. |
 | **6 — Later / maybe** | Mobile apps (Tauri mobile or wrapper), optional metadata lookup, optional shared panel maps keyed by fingerprint. | — |
 
+**Phase 0 measurement.** The "≥80% of standard-grid pages right" target needs a fixed yardstick before the detector is written:
+- A labelled test set of about 50 pages, mostly public-domain newsprint scans, with the correct panel boxes and reading order drawn by hand and checked into `packages/panels/fixtures/` (copyrighted pages stay in a local, git-ignored folder).
+- A page counts as **correct** when every true panel is matched by a detected box with IoU (intersection over union) ≥ 0.85, there are no extra boxes, and the reading order matches. Non-story pages count as correct when they fall back to whole-page view.
+- A script that scores the detector against the set, so every detector change reports a number.
+
 ---
 
 ## 11. Code structure for "same app everywhere"
@@ -234,7 +247,23 @@ TauriSource    // Desktop: native fs via Tauri commands (Phase 4)
 HttpSource     // Read-only demo library served from the droplet (Phase 1)
 ```
 
-The reader, catalog, panel engine and UI never touch the file system directly. Proposed layout (pnpm workspace):
+The database needs the same treatment. SQLite-WASM in OPFS is right for Chrome and Edge, but Tauri runs on WebKit on macOS and Linux, where OPFS support for SQLite is uncertain; the desktop app is better served by native SQLite through a Tauri command or plugin. Put storage behind a second interface from the start:
+
+```ts
+interface Store {
+  exec(sql: string, params?: unknown[]): Promise<void>
+  query<T>(sql: string, params?: unknown[]): Promise<T[]>
+  transaction<T>(fn: (tx: Store) => Promise<T>): Promise<T>
+  exportBackup(): Promise<Blob>   // whole database, for §12's backup/restore
+}
+
+OpfsStore      // Web: SQLite-WASM in OPFS, in a worker (Phase 0/1)
+TauriStore     // Desktop: native SQLite (Phase 4)
+```
+
+Both run the same SQL and the same migrations, so the schema in §5 stays the single source of truth.
+
+The reader, catalog, panel engine and UI never touch the file system or the database directly. Proposed layout (pnpm workspace):
 
 ```
 apps/web            Nuxt 4 SPA (also the Tauri front end)
@@ -243,6 +272,7 @@ packages/core       catalog, fingerprinting, metadata parsing, SQLite access
 packages/archive    CBZ/CBR/CB7/PDF readers (workers)
 packages/panels     detector + reading-order + panel map format
 packages/sources    LibrarySource adapters
+packages/store      Store adapters + schema migrations
 ```
 
 `packages/panels` should stand alone and be publishable on its own. A good open-source panel detector would be useful to other projects too.
@@ -259,6 +289,12 @@ packages/sources    LibrarySource adapters
 | Panel detection accuracy | Frustrating guided reading | Cached results + editor; whole-page fallback per page; version the detector and never overwrite edits. |
 | OPFS storage limits or eviction | Lost progress or panel maps | Request persistent storage; one-click export/import of the whole database as a backup. |
 | Copyright perception | Being associated with piracy | The app hosts nothing and works only with the user's own files; the demo library is public domain only. |
+| Solid RAR / 7z archives | A "solid" archive can't open page 40 without decompressing pages 1–39; page turns near the end of a big CBR could take seconds | Detect solid archives on open. Extract them once, in a worker, into an OPFS page cache (evicted least-recently-read first, with a size cap in settings), and read pages from the cache after that. Test a solid CBR and CB7 on purpose in Phase 0. |
+| Fingerprint changes after tagging | Progress and panel edits orphaned when a tool rewrites a CBZ | Path + page-name fallback re-links them on rescan (§5). |
+| Page order shifts | Panel maps attached to the wrong pages if natural-sort logic changes | Store `page_name` with `page_index` (§5); version the sort function. |
+| Two tabs open | The `opfs-sahpool` SQLite mode allows one connection; a second tab fails or corrupts state | Use a Web Lock to elect one tab as the database owner; other tabs show "PulpFrame is open in another tab" with a "Use here" button. Revisit if Phase 0 picks the `opfs` mode (which needs COOP/COEP, §3). |
+| Desktop storage differs | OPFS-backed SQLite may not work in Tauri's WebKit views | `Store` interface with a native `TauriStore` (§11). |
+| Undecided license | Can't tell which dependencies are allowed; blocks publishing `packages/panels` | Decide before Phase 0 code (§14). |
 
 ---
 
@@ -281,3 +317,18 @@ A collection of 1970s–80s newsprint comics changes what the panel detector has
 - **Hand lettering and dense captions.** Panels in this era are often small and text-heavy, which is exactly where frame view helps most.
 
 Conan and Sgt. Rock are copyrighted, so they're fine for Chris's own local testing but must not go in the repo or the demo library. Public-domain war and sword-and-sorcery comics from the Golden and Silver Age are a good substitute for repository fixtures.
+
+---
+
+## 14. Review recommendations and open decisions (December 4, 2026)
+
+A review of v0.4 led to the changes marked in §2, §3, §5, §7.1, §8, §10, §11 and §12. These decisions are still open and should be settled at the point noted.
+
+| # | Decision | Recommendation | Settle by |
+|---|---|---|---|
+| 1 | **How sync identifies a user** without turning PulpFrame into an account system | An anonymous sync code (a long random key shown once, entered on the second computer, like a password-manager recovery code), or a passkey. No email, no username. Encrypt the synced data in the browser with a key derived from the code, so the droplet stores only ciphertext keyed by an opaque ID. That keeps "your data is yours" true even for sync. | Before the landing page makes privacy promises (Phase 1), even though sync ships in Phase 5. |
+| 2 | **License** | MIT or Apache-2.0 for the whole repo, so `packages/panels` can be published and reused freely. It also rules out dependencies with non-open licenses (for example the official unRAR source; libarchive's own RAR reader is BSD-licensed). | Before Phase 0 code. |
+| 3 | **SQLite OPFS mode** (`opfs` vs `opfs-sahpool`) | Start with `opfs-sahpool` (no special headers, fastest) plus the single-owner-tab lock in §12. Switch to `opfs` only if multi-tab use turns out to matter. | Phase 0. |
+| 4 | **Solid-archive cache size** | Default cap around 2 GB, adjustable in settings, with a "clear cache" button. | Phase 0 benchmark. |
+| 5 | **Public voice of this document** | The repo is public, but parts of this doc are written as a private memo (personal collection, personal habits, named copyrighted titles). Before the first public announcement, reword those passages in neutral terms ("the author's test collection", "1970s–80s newsprint titles") or move them to a private notes file. | Before Phase 1 launch. |
+| 6 | **Kickoff prompt drift** | `docs/kickoff-prompt.md` repeats parts of this document (stack, test content, newsprint notes). Keep the prompt's copies short, and when this doc changes, check the prompt in the same commit. | Ongoing. |
