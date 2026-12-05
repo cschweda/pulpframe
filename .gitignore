@@ -12,3 +12,4 @@ fixtures/pages/
 test-results/
 playwright-report/
 apps/web/dist
+fixtures/demo/

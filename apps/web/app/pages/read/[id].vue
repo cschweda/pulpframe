@@ -61,12 +61,12 @@ async function openComic() {
   state.value = 'loading'
   try {
     if (i.format === 'images') {
-      const files = await cat.source.openImages(view.ref, i.rel_path)
+      const files = await cat.sourceFor(view.ref).openImages(view.ref, i.rel_path)
       const ordered = orderPages(files.map(f => ({ path: f.name, file: f })))
       folderFiles = ordered.map(p => p.file)
       pages.value = ordered.map((p, index) => ({ index, path: p.path, size: p.file.size, type: p.file.type || 'image/jpeg' }))
     } else {
-      const file = await cat.source.open(view.ref, i.rel_path)
+      const file = await cat.sourceFor(view.ref).open(view.ref, i.rel_path)
       const opened = await cat.reader().open(file)
       if (opened.kind === 'collection') throw new Error('This is a ZIP of comics, not a comic')
       comicId = opened.id

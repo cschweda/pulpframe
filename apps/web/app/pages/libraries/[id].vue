@@ -36,6 +36,9 @@ async function remove() {
   await navigateTo('/')
 }
 
+const credits = ref<string[]>([])
+watch(lib, async (l) => { credits.value = l ? await cat.credits(l.ref) : [] }, { immediate: true })
+
 const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value.lastScannedAt).toLocaleString() : 'never')
 </script>
 
@@ -73,6 +76,10 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
       </UAlert>
       <p v-if="!issues.length && !scanningThis" class="py-12 text-center text-muted">No comics found in this folder yet.</p>
       <ComicBrowser v-if="issues.length" :issues="issues" :label="`Comics in ${lib.ref.name}`" />
+      <footer v-if="credits.length" class="mt-8 border-t border-default pt-4 text-xs text-muted" data-testid="credits">
+        <h2 class="mb-1 font-semibold">Credits</h2>
+        <p v-for="c in credits" :key="c">{{ c }}</p>
+      </footer>
     </template>
 
     <UModal v-model:open="renaming" title="Rename library">

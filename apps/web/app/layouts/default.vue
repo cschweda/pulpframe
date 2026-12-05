@@ -13,7 +13,7 @@ const main = computed<NavigationMenuItem[]>(() => [
 ])
 const libraryItems = computed<NavigationMenuItem[]>(() => cat.libraries.value.map(l => ({
   label: l.ref.name,
-  icon: l.access === 'granted' ? 'i-lucide-folder' : 'i-lucide-folder-lock',
+  icon: l.ref.kind === 'http' ? 'i-lucide-globe' : l.access === 'granted' ? 'i-lucide-folder' : 'i-lucide-folder-lock',
   to: `/libraries/${l.ref.id}`,
   badge: l.count ? String(l.count) : undefined,
 })))

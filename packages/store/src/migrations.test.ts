@@ -36,6 +36,22 @@ describe('schema migrations', () => {
     expect(db.selectValue('SELECT count(*) FROM issue')).toBe(0) // cascades
   })
 
+  it('rebuilds the library table for http libraries without losing issues', async () => {
+    const db = await fresh()
+    migrate(db, MIGRATIONS.filter(m => m.version <= 3))
+    db.exec(`INSERT INTO library (id, name, kind, added_at, last_scanned_at) VALUES ('lib1', 'Comics', 'fsa', 't0', 't1')`)
+    db.exec(`INSERT INTO issue (library_id, rel_path, file_name, size, mtime, format, fingerprint) VALUES ('lib1', 'a.cbz', 'a.cbz', 10, 1, 'cbz', 'fp1')`)
+    expect(() => db.exec(`INSERT INTO library (id, name, kind, added_at) VALUES ('d', 'Demo', 'http', 't')`)).toThrow(/CHECK/)
+    migrate(db)
+    expect(db.selectValue('SELECT count(*) FROM issue')).toBe(1) // not cascaded away
+    expect(db.selectObjects('SELECT id, name, kind, added_at, last_scanned_at FROM library')).toEqual([{ id: 'lib1', name: 'Comics', kind: 'fsa', added_at: 't0', last_scanned_at: 't1' }])
+    db.exec(`INSERT INTO library (id, name, kind, added_at) VALUES ('d', 'Demo', 'http', 't')`)
+    expect(() => db.exec(`INSERT INTO library (id, name, kind, added_at) VALUES ('x', 'y', 'ftp', 'z')`)).toThrow(/CHECK/)
+    expect(db.selectValue('PRAGMA foreign_keys')).toBe(1) // back on
+    db.exec(`DELETE FROM library WHERE id = 'lib1'`)
+    expect(db.selectValue('SELECT count(*) FROM issue')).toBe(0) // the foreign key still cascades
+  })
+
   it('rolls a failed migration back and refuses a newer database', async () => {
     const db = await fresh()
     const last = MIGRATIONS.at(-1)!.version

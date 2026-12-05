@@ -38,6 +38,7 @@ export async function clearApp(page: Page) {
       const r = indexedDB.deleteDatabase('pulpframe-handles')
       r.onsuccess = r.onerror = r.onblocked = () => resolve()
     })
+    localStorage.removeItem('pulpframe-http-libraries')
   })
 }
 

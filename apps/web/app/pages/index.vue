@@ -27,6 +27,21 @@ async function add() {
     adding.value = false
   }
 }
+
+const demoError = ref('')
+const addingDemo = ref(false)
+async function tryDemo() {
+  addingDemo.value = true
+  demoError.value = ''
+  try {
+    const ref = await cat.addDemo()
+    await navigateTo(`/libraries/${ref.id}`)
+  } catch (e) {
+    demoError.value = `The demo library isn't available right now (${(e as Error).message}).`
+  } finally {
+    addingDemo.value = false
+  }
+}
 </script>
 
 <template>
@@ -38,7 +53,12 @@ async function add() {
         Pick a folder of comics (CBZ, CBR, CB7, PDF or folders of images). PulpFrame reads it where it is:
         nothing is uploaded, and your files are never changed.
       </p>
-      <UButton class="mt-6" size="lg" icon="i-lucide-folder-plus" :loading="adding" @click="add">Add a library…</UButton>
+      <div class="mt-6 flex flex-wrap justify-center gap-3">
+        <UButton size="lg" icon="i-lucide-folder-plus" :loading="adding" @click="add">Add a library…</UButton>
+        <UButton size="lg" color="neutral" variant="outline" icon="i-lucide-sparkles" :loading="addingDemo" data-testid="try-demo" @click="tryDemo">Try the demo</UButton>
+      </div>
+      <p class="mt-3 text-sm text-muted">The demo is four public-domain and Creative Commons comics, downloaded as you read them.</p>
+      <p v-if="demoError" role="alert" class="mt-3 text-sm text-error">{{ demoError }}</p>
     </div>
     <template v-else>
       <h1 class="sr-only">Home</h1>

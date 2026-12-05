@@ -4,7 +4,16 @@
  * `PRAGMA user_version`.
  */
 
-export interface Migration { version: number, name: string, sql: string }
+export interface Migration {
+  version: number
+  name: string
+  sql: string
+  /**
+   * Run with foreign keys off: needed to rebuild a table that others reference
+   * (dropping it would otherwise cascade). Keys are checked before the commit.
+   */
+  foreignKeysOff?: boolean
+}
 
 export const MIGRATIONS: Migration[] = [
   {
@@ -102,6 +111,27 @@ CREATE INDEX issue_series ON issue(series COLLATE NOCASE, volume, number);
 CREATE INDEX issue_added ON issue(added_at);
 `,
   },
+  {
+    version: 4,
+    name: 'http libraries (the demo library)',
+    foreignKeysOff: true,
+    // SQLite can't change a CHECK in place: rebuild the table (sqlite.org/lang_altertable.html, "other kinds of changes").
+    sql: `
+CREATE TABLE library_new (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  handle_ref       TEXT,
+  kind             TEXT NOT NULL CHECK (kind IN ('fsa', 'session', 'native', 'http')),
+  added_at         TEXT NOT NULL,
+  last_scanned_at  TEXT,
+  watch            INTEGER NOT NULL DEFAULT 0 CHECK (watch IN (0, 1))
+) STRICT;
+INSERT INTO library_new (id, name, handle_ref, kind, added_at, last_scanned_at, watch)
+  SELECT id, name, handle_ref, kind, added_at, last_scanned_at, watch FROM library;
+DROP TABLE library;
+ALTER TABLE library_new RENAME TO library;
+`,
+  },
 ]
 
 /** The minimal database surface migrations need (sqlite-wasm's oo1 DB fits). */
@@ -118,14 +148,20 @@ export function migrate(db: MigratableDb, migrations = MIGRATIONS): number[] {
   const applied: number[] = []
   for (const m of migrations) {
     if (m.version <= current) continue
+    // The pragma does nothing inside a transaction, so it goes around it.
+    const keysWereOn = m.foreignKeysOff && Number(db.selectValue('PRAGMA foreign_keys')) === 1
+    if (keysWereOn) db.exec('PRAGMA foreign_keys = OFF')
     db.exec('BEGIN IMMEDIATE')
     try {
       db.exec(m.sql)
+      if (m.foreignKeysOff && db.selectValue('PRAGMA foreign_key_check') != null) throw new Error('it would break a foreign key')
       db.exec(`PRAGMA user_version = ${m.version}`)
       db.exec('COMMIT')
     } catch (e) {
       db.exec('ROLLBACK')
       throw new Error(`Migration ${m.version} (${m.name}) failed: ${(e as Error).message}`)
+    } finally {
+      if (keysWereOn) db.exec('PRAGMA foreign_keys = ON')
     }
     applied.push(m.version)
   }

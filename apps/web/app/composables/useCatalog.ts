@@ -5,7 +5,7 @@
  */
 import { ComicReader } from '@pulpframe/archive/client'
 import { type ScanProgress, type ScanResult, scanLibrary } from '@pulpframe/core'
-import { type AccessState, FsaSource, type LibraryRef, supportsFolderPicker } from '@pulpframe/sources'
+import { type AccessState, FsaSource, HttpSource, type LibraryRef, type LibrarySource, supportsFolderPicker } from '@pulpframe/sources'
 import { OpfsStore, type Ownership, TabLock } from '@pulpframe/store'
 
 export interface LibraryView {
@@ -35,6 +35,15 @@ let store: OpfsStore | null = null
 let lock: TabLock | null = null
 let reader: ComicReader | null = null
 const source = new FsaSource()
+let http: HttpSource | null = null
+/** The read-only libraries served over HTTP (the demo). */
+function httpSource(): HttpSource {
+  return (http ??= new HttpSource(new URL(useRuntimeConfig().public.demoUrl as string, location.href).href, localStorage))
+}
+/** The source that reads a library: folders on disk, or files over HTTP. */
+function sourceFor(ref: LibraryRef): LibrarySource {
+  return ref.kind === 'http' ? httpSource() : source
+}
 let started: Promise<void> | null = null
 
 function announce(text: string) {
@@ -44,13 +53,13 @@ function announce(text: string) {
 }
 
 async function refreshLibraries() {
-  const refs = await source.list()
+  const refs = [...await source.list(), ...await httpSource().list()]
   const counts = store ? await store.query<{ library_id: string, n: number, last: string | null }>(`
     SELECT l.id AS library_id, count(i.id) AS n, l.last_scanned_at AS last FROM library l LEFT JOIN issue i ON i.library_id = l.id GROUP BY l.id`) : []
   const byId = new Map(counts.map(c => [c.library_id, c]))
   libraries.value = await Promise.all(refs.map(async ref => ({
     ref,
-    access: await source.access(ref).catch(() => 'denied' as const),
+    access: await sourceFor(ref).access(ref).catch(() => 'denied' as const),
     count: byId.get(ref.id)?.n ?? 0,
     lastScannedAt: byId.get(ref.id)?.last ?? null,
   })))
@@ -97,8 +106,8 @@ async function scan(ref: LibraryRef): Promise<ScanResult | null> {
   try {
     const result = await scanLibrary({
       store: s,
-      entries: source.walk(ref),
-      open: e => e.format === 'images' ? source.openImages(ref, e.relPath) : source.open(ref, e.relPath),
+      entries: sourceFor(ref).walk(ref),
+      open: e => e.format === 'images' ? sourceFor(ref).openImages(ref, e.relPath) : sourceFor(ref).open(ref, e.relPath),
       inspect: async (f) => {
         const r = await getReader().inspect(f)
         return { pageNames: r.pageNames, comicInfo: r.comicInfo, cover: r.cover, collection: r.kind === 'collection' }
@@ -129,8 +138,22 @@ async function addLibrary(name?: string): Promise<LibraryRef | null> {
   return ref
 }
 
+/** Add the demo library (served over HTTP) and scan it. */
+async function addDemo(): Promise<LibraryRef> {
+  need()
+  const ref = (await httpSource().pickLibrary())!
+  await refreshLibraries()
+  void scan(ref)
+  return ref
+}
+
+/** Credits for a library (the demo's licences and attributions). */
+async function credits(ref: LibraryRef): Promise<string[]> {
+  return ref.kind === 'http' ? httpSource().credits(ref).catch(() => []) : []
+}
+
 async function renameLibrary(ref: LibraryRef, name: string) {
-  const renamed = await source.rename(ref, name)
+  const renamed = await sourceFor(ref).rename(ref, name)
   await need().exec(`UPDATE library SET name = ? WHERE id = ?`, [renamed.name, ref.id])
   await refreshLibraries()
   announce(`Renamed to ${renamed.name}.`)
@@ -139,7 +162,7 @@ async function renameLibrary(ref: LibraryRef, name: string) {
 /** Forget a library. Its files are never touched; progress stays under each comic's fingerprint. */
 async function removeLibrary(ref: LibraryRef) {
   await need().exec(`DELETE FROM library WHERE id = ?`, [ref.id])
-  await source.remove(ref)
+  await sourceFor(ref).remove(ref)
   await refreshLibraries()
   version.value++
   announce(`${ref.name} removed from PulpFrame. Its files are untouched.`)
@@ -148,7 +171,7 @@ async function removeLibrary(ref: LibraryRef) {
 /** One click for every library that needs permission again (design.md §6). */
 async function reconnect() {
   const waiting = libraries.value.filter(l => l.access !== 'granted').map(l => l.ref)
-  const granted = await source.reconnect(waiting)
+  const granted = await source.reconnect(waiting.filter(r => r.kind !== 'http'))
   await refreshLibraries()
   version.value++
   announce(granted.length === waiting.length ? 'Libraries reconnected.' : `${granted.length} of ${waiting.length} libraries reconnected.`)
@@ -174,9 +197,9 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    start, scan, addLibrary, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce, exportBackup, importBackup,
+    start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce, exportBackup, importBackup,
     store: () => store,
-    source,
+    sourceFor,
     reader: getReader,
   }
 }

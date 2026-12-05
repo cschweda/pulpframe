@@ -25,3 +25,7 @@ Only public-domain or Creative Commons material belongs here. Copyrighted test c
 **No solid RAR here.** All three downloaded CBRs are RAR4 and not solid, and a solid RAR can only be made with the paid `rar` tool. Solid-RAR testing uses a file from `local-comics/`.
 
 Public-domain status is taken from the Internet Archive's Public Domain Mark on each item. These are US publications from 1929–1950. Re-check an item's status before adding it to the public demo library.
+
+## Demo library
+
+`python3 scripts/build-demo.py` builds the app's demo library in `fixtures/demo/` (not committed) from four of the files above: Pirates Comics 1 and 2, Jumbo Comics 105 and Pepper&Carrot episode 1, plus a `manifest.json` that carries their credits. The dev server serves it at `/demo/`, and a static build made where the folder exists includes it. `NUXT_PUBLIC_DEMO_URL` points the app at a demo served from somewhere else.
