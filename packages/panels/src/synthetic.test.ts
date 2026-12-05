@@ -18,7 +18,7 @@ const SET: [number, SyntheticKind][] = [
 // A stress test, harder than real pages (random pale shapes and balloons that
 // break panel borders); the ≥80% target is measured on hand-labelled pages.
 // This floor only catches regressions.
-const GRID_FLOOR = 65
+const GRID_FLOOR = 85
 
 describe('panel detector on synthetic pages', () => {
   it(`scores at least ${GRID_FLOOR}% of the grid pages correct`, { timeout: 300_000 }, () => {

@@ -62,3 +62,62 @@ test('reduced motion: panels change instantly', async ({ page }) => {
   await expect(page.getByTestId('page-layer')).toBeVisible({ timeout: 30_000 })
   expect(await page.getByTestId('page-layer').evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
 })
+
+test('mouse: wheel zooms, drag moves the page, double-click zooms to a panel', async ({ page }) => {
+  // Pirates p048 (page 27 of the test set): seven panels. Reduced motion, so
+  // positions can be measured without waiting for animations.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/panels?page=27')
+  const layer = page.getByTestId('page-layer')
+  const stage = page.getByTestId('stage')
+  await expect(page.getByTestId('announce')).toContainText(/\d+ panels/, { timeout: 30_000 })
+  const read = async () => {
+    const t = await layer.evaluate(el => el.style.transform)
+    const m = t.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/)!
+    return { tx: Number(m[1]), ty: Number(m[2]), scale: Number(m[3]) }
+  }
+  const box = (await stage.boundingBox())!
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2
+
+  const before = await read()
+  await page.mouse.move(cx, cy)
+  await page.mouse.wheel(0, -400)
+  await expect.poll(async () => (await read()).scale).toBeGreaterThan(before.scale * 1.3)
+
+  const zoomed = await read()
+  await page.mouse.move(cx, cy)
+  await page.mouse.down()
+  await page.mouse.move(cx - 120, cy - 80, { steps: 5 })
+  await page.mouse.up()
+  const moved = await read()
+  expect(moved.scale).toBeCloseTo(zoomed.scale)
+  expect(moved.tx).toBeCloseTo(zoomed.tx - 120, 0)
+  expect(moved.ty).toBeCloseTo(zoomed.ty - 80, 0)
+  await expect(page.getByRole('button', { name: /Back to the panel/ })).toBeVisible()
+
+  // Back to the whole page, then double-click the top-right panel (panel 2).
+  await page.keyboard.press('0')
+  const whole = await read()
+  const ar = await layer.evaluate(el => el.getBoundingClientRect().width / el.getBoundingClientRect().height)
+  expect(ar).toBeGreaterThan(0.5)
+  const pageBox = (await layer.boundingBox())!
+  await page.mouse.dblclick(pageBox.x + pageBox.width * 0.75, pageBox.y + pageBox.height * 0.18)
+  await expect(page.getByTestId('position')).toContainText('Panel 2 of')
+  expect((await read()).scale).toBeGreaterThan(whole.scale * 1.5)
+})
+
+test('the guided view shows each panel with its balloons and captions', async ({ page }) => {
+  await page.goto('/panels?page=27&view=debug')
+  await expect(page.getByTestId('det-box').first()).toBeVisible({ timeout: 30_000 })
+  const n = await page.getByTestId('det-box').count()
+  expect(await page.getByTestId('view-box').count()).toBe(n)
+  // Every view contains its panel.
+  for (let i = 0; i < n; i++) {
+    const d = (await page.getByTestId('det-box').nth(i).boundingBox())!
+    const v = (await page.getByTestId('view-box').nth(i).boundingBox())!
+    expect(v.x).toBeLessThanOrEqual(d.x + 1)
+    expect(v.y).toBeLessThanOrEqual(d.y + 1)
+    expect(v.x + v.width).toBeGreaterThanOrEqual(d.x + d.width - 1)
+    expect(v.y + v.height).toBeGreaterThanOrEqual(d.y + d.height - 1)
+  }
+})

@@ -1,19 +1,27 @@
 /**
- * Panel detection (design.md §7.2), written for scanned newsprint: yellowed,
- * off-white gutters, slight skew, two-page spreads, letters and ad pages.
+ * Panel detection (design.md §7.2), written for scanned newsprint and
+ * magazines: yellowed or white paper, thin gutters, slight skew, balloons and
+ * art across gutters, two-page spreads, splashes, letters and ad pages.
  * Pure function on RGBA pixels, so it runs the same in a worker and in Node.
  *
  * 1. Shrink the page (about 1000 px on the long side).
  * 2. Sample this page's own paper colour from its margins, not white.
  * 3. Paper mask: pixels close to the paper colour, smoothed to drop specks.
- * 4. Gutters: flood the paper mask from the page edge. Slanted gutters are no
- *    harder than straight ones, since nothing assumes a grid.
- * 5. Panels: connected areas that aren't gutter. Small bits (balloon tails,
- *    page numbers) are dropped; boxes inside boxes are merged.
- * 6. Split areas that a balloon or a touching border joined, along lines
- *    that are almost all paper (recursive cuts).
- * 7. Two-page spreads are split at the middle first, left page read first.
- * 8. Low confidence (text pages, ads, splashes) means "show the whole page".
+ * 4. Gutters reach in from the page edge: flood the paper from the margin.
+ * 5. Gutter cuts: split the page along gutters, rows first (top to bottom),
+ *    then panels within a row (left to right), and again inside each piece.
+ *    The pieces are the panels, already in reading order, and never overlap.
+ *    A gutter is a level band (scans skew 2% at most) that is mostly paper,
+ *    open to the margin, not crossed by any panel border (a straight ink line
+ *    running on beyond it), and leaves real artwork, not a sliver of
+ *    captions, on each side. Balloons and art may cross it.
+ * 6. Pages no straight gutter crosses (slanted, interlocking Golden Age
+ *    layouts) fall back to growing panels from cores the gutters fence off,
+ *    if the gutters form a network rather than open white background.
+ * 7. Each panel's view: its border box grown to take in the balloons and
+ *    captions that belong to it but cross its border or float beside it.
+ * 8. Two-page spreads are split at the middle first, left page read first.
+ * 9. Low confidence (splashes, covers, text pages) means "show the whole page".
  */
 import { type Box, defaultReadingOrder } from './labels'
 
@@ -35,13 +43,19 @@ export interface Detection {
   paper: [number, number, number]
   /** Two-page spread split down the middle. */
   spread: boolean
+  /**
+   * What to show for each panel, parallel to `panels`: the panel grown to take
+   * in its balloons and captions that cross its border or float beside it.
+   * `panels` is the border box (what labels and scoring compare).
+   */
+  views: Box[]
   /** Candidate boxes before the confidence check (for the debug view). */
   candidates: Box[]
   version: string
   debug?: { width: number, height: number, paper: Uint8Array, gutter: Uint8Array, leaky: Uint8Array }
 }
 
-export const DETECTOR_VERSION = 'gutter-flood-8'
+export const DETECTOR_VERSION = 'gutter-cut-1'
 
 /** Bridges narrower than 2x this fraction of the page's long side are cut (balloons across gutters). */
 const BRIDGE = 0.012
@@ -279,7 +293,7 @@ const rectArea = (r: Rect) => (r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1)
 const overlapArea = (a: Rect, b: Rect) =>
   Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1)
 
-interface Ctx { mask: Uint8Array, w: number, h: number, minGap: number, minSide: number }
+interface Ctx { mask: Uint8Array, gutter?: Uint8Array, w: number, h: number, minGap: number, minSide: number }
 
 /**
  * The best straight cut through a piece: a band at least `minGap` wide,
@@ -295,10 +309,15 @@ function bestCut(c: Ctx, p: Piece, horizontal: boolean): { k: number, d: number 
   const across = horizontal ? r.x1 - r.x0 + 1 : r.y1 - r.y0 + 1 // the band's length
   if (len < 2 * c.minSide + c.minGap) return null
   const maxD = Math.round(len * 0.12) // slant: the far end may be 12% of the region higher or lower
+  // Every slant up to scanner skew (2%), in 1 px steps; steeper ones coarsely.
+  const fine = Math.ceil(across * 0.02)
+  const slants: number[] = []
+  for (let d = -fine; d <= fine; d++) slants.push(d)
   const dStep = Math.max(1, Math.round(maxD / 12))
+  for (let d = fine + dStep; d <= maxD; d += dStep) slants.push(d, -d)
   const step = Math.max(1, Math.floor(across / 200))
   let best: { k: number, d: number, score: number } | null = null
-  for (let d = -maxD; d <= maxD; d += dStep) {
+  for (const d of slants) {
     // clear[k]: is the line from (start, k) to (end, k + d) clear?
     let runStart = -1
     let runSum = 0
@@ -326,8 +345,15 @@ function bestCut(c: Ctx, p: Piece, horizontal: boolean): { k: number, d: number 
       } else if (runStart >= 0) {
         const width = k - runStart
         const mid = runStart + Math.floor(width / 2)
-        if (width >= c.minGap && mid >= c.minSide && len - mid >= c.minSide && bordered(c, p, horizontal, runStart, k - 1, d, across, len)) {
-          const score = width + 4 * runSum / width - Math.abs(d) / Math.max(1, maxD) // wide, clean, straight
+        // Neither side may be a sliver (a caption box on a panel's border, a strip of
+        // narration): no panel is thinner than 8% of the page.
+        const thin = Math.round(0.08 * (horizontal ? c.h : w))
+        const near = mid + Math.min(0, d), far = len - mid - Math.max(0, d)
+        if (width >= c.minGap && Math.min(near, far) >= Math.max(c.minSide, thin) && bordered(c, p, horizontal, runStart, k - 1, d, across, len)) {
+          // Wide, clean, and level: scans are skewed by 2% at most, so a steeper cut
+          // wins only where no level gutter exists (deliberately slanted layouts).
+          const slope = Math.abs(d) / across
+          const score = width + 4 * runSum / width - (slope > 0.02 ? 1000 * slope : 20 * slope)
           if (!best || score > best.score) {
             if (sidesHaveArt(c, p, horizontal, mid, d, across, len)) best = { k: mid, d, score }
           }
@@ -345,6 +371,7 @@ function bestCut(c: Ctx, p: Piece, horizontal: boolean): { k: number, d: number 
  * background has no such edges.
  */
 function bordered(c: Ctx, p: Piece, horizontal: boolean, k0: number, k1: number, d: number, across: number, len: number): boolean {
+  if (c.gutter) return openToMargin(c, p, horizontal, k0, k1, d, across, len)
   const { mask, w } = c
   const { r, member } = p
   const step = Math.max(1, Math.floor(across / 200))
@@ -366,6 +393,100 @@ function bordered(c: Ctx, p: Piece, horizontal: boolean, k0: number, k1: number,
   let before = 0, after = 0
   for (let o = 1; o <= 4; o++) { before = Math.max(before, inkAt(k0 - o)); after = Math.max(after, inkAt(k1 + o)) }
   return before >= 0.7 && after >= 0.7
+}
+
+/**
+ * A gutter is open to the page margin: the flood from the page edge reaches
+ * most of the paper in the band. White sky inside a panel is fenced off by
+ * the panel's border, so the flood never gets there.
+ */
+function openToMargin(c: Ctx, p: Piece, horizontal: boolean, k0: number, k1: number, d: number, across: number, len: number): boolean {
+  const { mask, w } = c
+  const gutter = c.gutter!
+  const { r, member } = p
+  const step = Math.max(1, Math.floor(across / 200))
+  let paper = 0, open = 0
+  for (let k = k0; k <= k1; k++) {
+    for (let t = 0; t < across; t += step) {
+      const off = k + Math.round(d * t / across)
+      if (off < 0 || off >= len) continue
+      const x = horizontal ? r.x0 + t : r.x0 + off
+      const y = horizontal ? r.y0 + off : r.y0 + t
+      const i = y * w + x
+      if (!member[i] || !mask[i]) continue
+      paper++
+      open += gutter[i]!
+    }
+  }
+  if (!(paper > 0 && open / paper >= 0.6)) return false
+  // No panel border crosses the band near its ends. A line across a white
+  // sky inside one panel runs into that panel's side borders: ink straight
+  // across the band, from one side of it to the other. (Balloons crossing a
+  // real gutter do the same, but away from its ends.)
+  // The outer edge of a scan (shadow, the paper's own edge) is not a border.
+  const edge = Math.round(Math.max(w, c.h) * 0.015)
+  const crossedAt = (t: number) => {
+    if (t < 0 || t >= across) return false
+    let miss = 0
+    for (let k = k0 - 2; k <= k1 + 2; k++) {
+      const off = k + Math.round(d * t / across)
+      if (off < 0 || off >= len) return false
+      const x = horizontal ? r.x0 + t : r.x0 + off
+      const y = horizontal ? r.y0 + off : r.y0 + t
+      const i = y * w + x
+      if (!member[i]) return false
+      if (mask[i] && ++miss > 1) return false
+    }
+    return true
+  }
+  // No panel border crosses the band anywhere: a thin line of ink straight
+  // across it that runs on for 6% of the page beyond one side and 3% beyond
+  // the other (the cut may sit near the panels' ends). A balloon
+  // or caption across a gutter ends soon after it; a border runs the height of
+  // its panel.
+  const pageLen = horizontal ? c.h : w
+  const longRun = Math.round(pageLen * 0.06)
+  const maxThick = Math.max(3, Math.round(pageLen * 0.012))
+  const inkAt2 = (q: number, kk: number) => {
+    const off = kk + Math.round(d * q / across)
+    if (q < 0 || q >= across || off < 0 || off >= len) return false
+    const x = horizontal ? r.x0 + q : r.x0 + off
+    const y = horizontal ? r.y0 + off : r.y0 + q
+    return !mask[y * w + x]
+  }
+  // How far a straight line of ink runs on from the band (0 if it isn't a
+  // border: a border has paper close by on one side, the same side all along).
+  const runFrom = (t: number, k: number, dir: 1 | -1) => {
+    let tt = t, n = 0
+    const path: number[] = []
+    for (let kk = k + dir; n < longRun; kk += dir, n++) {
+      if (inkAt2(tt, kk)) { /* straight on */ }
+      else if (inkAt2(tt - 1, kk)) tt--
+      else if (inkAt2(tt + 1, kk)) tt++
+      else break
+      // Borders are straight: they drift no more than scanner skew allows.
+      if (Math.abs(tt - t) > 2 + n * 0.03) break
+      path.push(tt)
+    }
+    if (n < 4) return n
+    const side = (m: number) => {
+      const kk = k + dir * (m + 1), q = path[m]!
+      let lo = 0, hi = 0
+      while (lo <= maxThick && inkAt2(q - lo - 1, kk)) lo++
+      while (hi <= maxThick && inkAt2(q + hi + 1, kk)) hi++
+      return (lo <= maxThick ? 1 : 0) | (hi <= maxThick ? 2 : 0) // 1: paper before, 2: after
+    }
+    const sides = [1, 2, 3, 4].map(f => side(Math.floor((n - 1) * f / 5)))
+    const before = sides.filter(v => v & 1).length, after = sides.filter(v => v & 2).length
+    return before === 4 || after === 4 ? n : 0
+  }
+  for (let t = 0; t < across; t++) {
+    if (!crossedAt(t)) continue
+    const a = runFrom(t, k0 - 2, -1), b = runFrom(t, k1 + 2, 1)
+    if (Math.max(a, b) >= longRun && Math.min(a, b) >= longRun / 2) return false
+    t += 3
+  }
+  return true
 }
 
 /** Which side of the cut line a pixel is on. */
@@ -392,7 +513,12 @@ function sidesHaveArt(c: Ctx, p: Piece, horizontal: boolean, k: number, d: numbe
     }
   }
   const minPx = (c.minSide * c.minSide) / (step * step)
-  return [0, 1].every(s => ink[s]! >= minPx && ink[s]! / Math.max(1, n[s]!) >= 0.2)
+  // A thin side (under 15% of the page across the cut) is a strip of captions
+  // or balloons unless it holds real artwork.
+  const len = horizontal ? r.y1 - r.y0 + 1 : r.x1 - r.x0 + 1
+  const thick = [k + Math.min(0, d), len - k - Math.max(0, d)]
+  const page = horizontal ? c.h : c.w
+  return [0, 1].every(s => ink[s]! >= minPx && ink[s]! / Math.max(1, n[s]!) >= (thick[s]! < 0.15 * page ? 0.35 : 0.2))
 }
 
 function split(c: Ctx, p: Piece, horizontal: boolean, k: number, d: number): [Piece, Piece] {
@@ -606,6 +732,179 @@ function detectArea(mask: Uint8Array, gutter: Uint8Array, leaky: Uint8Array, w: 
   return kept
 }
 
+/**
+ * Gutter-first: the page's content area is cut recursively along gutters
+ * (bands of paper with a panel border on each side), rows before columns, so
+ * the leaves are panels already in reading order (top row first, left to
+ * right within it) and can never overlap.
+ */
+function detectAreaByCuts(mask: Uint8Array, gutter: Uint8Array, w: number, h: number, area: Rect, minArea: number): Rect[] {
+  const pageArea = rectArea(area)
+  // Solid: not gutter, minus specks and page numbers.
+  const solid = new Uint8Array(w * h)
+  const { labels, list } = regions(gutter, w, h)
+  const big = new Set(list.filter(r => r.area >= pageArea * 0.002).map(r => r.label))
+  let cx0 = area.x1, cy0 = area.y1, cx1 = area.x0, cy1 = area.y0
+  for (let y = area.y0; y <= area.y1; y++) {
+    for (let x = area.x0; x <= area.x1; x++) {
+      const i = y * w + x
+      if (!big.has(labels[i]!)) continue
+      solid[i] = 1
+      if (x < cx0) cx0 = x
+      if (x > cx1) cx1 = x
+      if (y < cy0) cy0 = y
+      if (y > cy1) cy1 = y
+    }
+  }
+  if (cx1 < cx0) return []
+  const r: Rect = { x0: cx0, y0: cy0, x1: cx1, y1: cy1 }
+  const member = new Uint8Array(w * h)
+  for (let y = r.y0; y <= r.y1; y++) member.fill(1, y * w + r.x0, y * w + r.x1 + 1)
+  const c: Ctx = {
+    mask, gutter, w, h,
+    minGap: Math.max(2, Math.round(Math.max(w, h) * 0.0025)),
+    minSide: Math.max(8, Math.round(Math.min(r.x1 - r.x0, r.y1 - r.y0) * 0.08)),
+  }
+  const out: Rect[] = []
+  for (const p of cut(c, { r, member })) {
+    // The leaf's panel: the solid pixels in it.
+    let x0 = p.r.x1, y0 = p.r.y1, x1 = p.r.x0, y1 = p.r.y0
+    for (let y = p.r.y0; y <= p.r.y1; y++) for (let x = p.r.x0; x <= p.r.x1; x++) {
+      const i = y * w + x
+      if (!p.member[i] || !solid[i]) continue
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      if (y > y1) y1 = y
+    }
+    if (x1 < x0) continue
+    const b = { x0, y0, x1, y1 }
+    if (rectArea(b) >= minArea * pageArea) out.push(snapToBorder(c, b))
+  }
+  return out
+}
+
+/**
+ * Share of the page's content area (inside its outer margin) that is gutter
+ * reached from the edge: a real panel layout has gutters running into it; a
+ * splash has only its outer margin.
+ */
+function innerGutterShare(gutter: Uint8Array, w: number, h: number, area: Rect): number {
+  // Content rectangle: rows and columns that aren't almost all gutter.
+  const rowFull = (y: number) => { let g = 0; for (let x = area.x0; x <= area.x1; x++) g += gutter[y * w + x]!; return g > 0.97 * (area.x1 - area.x0 + 1) }
+  const colFull = (x: number) => { let g = 0; for (let y = area.y0; y <= area.y1; y++) g += gutter[y * w + x]!; return g > 0.97 * (area.y1 - area.y0 + 1) }
+  let y0 = area.y0, y1 = area.y1, x0 = area.x0, x1 = area.x1
+  while (y0 < y1 && rowFull(y0)) y0++
+  while (y1 > y0 && rowFull(y1)) y1--
+  while (x0 < x1 && colFull(x0)) x0++
+  while (x1 > x0 && colFull(x1)) x1--
+  // Leave out a band along the content edge, where the margin's ragged edge is.
+  const m = Math.round(Math.min(x1 - x0, y1 - y0) * 0.04)
+  let g = 0, n = 0
+  for (let y = y0 + m; y <= y1 - m; y += 2) for (let x = x0 + m; x <= x1 - m; x += 2) { n++; g += gutter[y * w + x]! }
+  return n ? g / n : 0
+}
+
+/**
+ * The view of each panel: its box grown to include whatever belongs to it
+ * outside its border. Ink connected to the panel (a balloon breaking out over
+ * the gutter, a caption box on the border) goes with it; ink on its own in a
+ * gutter or margin (caption text, a balloon between panels) goes with the
+ * nearest panel, the one below it on a tie (captions sit above their panel).
+ * Nothing reaches more than 12% of the page beyond the border.
+ */
+function panelViews(mask: Uint8Array, gutter: Uint8Array, w: number, h: number, boxes: Rect[]): Rect[] {
+  const views = boxes.map(b => ({ ...b }))
+  if (!boxes.length) return views
+  const grow = (v: Rect, r: Rect) => {
+    if (r.x0 < v.x0) v.x0 = r.x0
+    if (r.y0 < v.y0) v.y0 = r.y0
+    if (r.x1 > v.x1) v.x1 = r.x1
+    if (r.y1 > v.y1) v.y1 = r.y1
+  }
+  // Balloons and caption boxes: paper enclosed by an outline, which the flood
+  // from the margin never reaches. Every panel holding part of one shows all
+  // of it, outline included, however far it pokes out (boxes of slanted
+  // panels overlap, so "outside the panel" can be inside a neighbour's box).
+  {
+    const notHole = new Uint8Array(w * h)
+    for (let i = 0; i < w * h; i++) notHole[i] = mask[i] && !gutter[i] ? 0 : 1
+    const { labels: hl, list: holes } = regions(notHole, w, h)
+    const pageArea = w * h
+    const balloons = holes.filter(r => r.area >= pageArea * 0.0006 && r.area <= pageArea * 0.06)
+    if (balloons.length) {
+      const byLabel = new Map(balloons.map(r => [r.label, r]))
+      const share = new Map<number, number[]>()
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const l = hl[y * w + x]!
+          if (!byLabel.has(l)) continue
+          let a = share.get(l)
+          if (!a) share.set(l, a = new Array(boxes.length).fill(0))
+          for (let k = 0; k < boxes.length; k++) {
+            const b = boxes[k]!
+            if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) a[k] = a[k]! + 1
+          }
+        }
+      }
+      const pad = Math.max(2, Math.round(Math.max(w, h) * 0.004)) // the outline around the paper
+      for (const [l, a] of share) {
+        const r = byLabel.get(l)!
+        const whole = { x0: Math.max(0, r.x0 - pad), y0: Math.max(0, r.y0 - pad), x1: Math.min(w - 1, r.x1 + pad), y1: Math.min(h - 1, r.y1 + pad) }
+        // Every panel holding a real part of it shows all of it: a balloon is
+        // never cut off, at the cost of a little extra in a neighbour's view.
+        for (let k = 0; k < a.length; k++) if (a[k]! >= 0.1 * r.area && a[k]! < r.area) grow(views[k]!, whole)
+      }
+    }
+  }
+  const reach = Math.round(Math.max(w, h) * 0.12)
+  const { labels, list } = regions(gutter, w, h)
+  // Not part of any panel: the scan's edge and specks smaller than a letter.
+  const minInk = Math.max(6, Math.round(w * h * 0.00002))
+  const ignore = new Set(list.filter(r => r.area < minInk || r.x0 === 0 || r.y0 === 0 || r.x1 === w - 1 || r.y1 === h - 1).map(r => r.label))
+  // Which panels each ink component touches inside its border.
+  const touches = new Map<number, Set<number>>()
+  const inside = (b: Rect, x: number, y: number) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const l = labels[y * w + x]!
+      if (!l) continue
+      for (let k = 0; k < boxes.length; k++) {
+        if (!inside(boxes[k]!, x, y)) continue
+        let t = touches.get(l)
+        if (!t) touches.set(l, t = new Set())
+        t.add(k)
+      }
+    }
+  }
+  const dist = (b: Rect, x: number, y: number) => Math.max(b.x0 - x, 0, x - b.x1) + Math.max(b.y0 - y, 0, y - b.y1)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const l = labels[y * w + x]!
+      if (!l || boxes.some(b => inside(b, x, y))) continue
+      const own = touches.get(l)
+      if (!own && ignore.has(l)) continue
+      let best = -1, bestD = reach + 1
+      for (let k = 0; k < boxes.length; k++) {
+        if (own && !own.has(k)) continue
+        const b = boxes[k]!
+        const d = dist(b, x, y)
+        // Ties go to the panel below (or to the right): captions lead into it.
+        if (d < bestD || (d === bestD && best >= 0 && (b.y0 > boxes[best]!.y0 || b.x0 > boxes[best]!.x0))) { best = k; bestD = d }
+      }
+      if (best < 0) continue
+      const v = views[best]!
+      if (x < v.x0) v.x0 = x
+      if (x > v.x1) v.x1 = x
+      if (y < v.y0) v.y0 = y
+      if (y > v.y1) v.y1 = y
+    }
+  }
+  return views
+}
+
+const fromBox = (b: Box, w: number, h: number): Rect => ({ x0: Math.round(b.x * w), y0: Math.round(b.y * h), x1: Math.round((b.x + b.w) * w) - 1, y1: Math.round((b.y + b.h) * h) - 1 })
+
 const toBox = (r: Rect, w: number, h: number): Box => ({ x: r.x0 / w, y: r.y0 / h, w: (r.x1 - r.x0 + 1) / w, h: (r.y1 - r.y0 + 1) / h })
 
 export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detection {
@@ -628,9 +927,26 @@ export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detectio
     ? [{ x0: 0, y0: 0, x1: fold - 1, y1: h - 1 }, { x0: fold + 1, y0: 0, x1: w - 1, y1: h - 1 }]
     : [{ x0: 0, y0: 0, x1: w - 1, y1: h - 1 }]
 
-  const perArea = areas.map(a => detectArea(mask, gutter, leaky, w, h, a, minArea / areas.length))
+  // Gutter cuts first: their leaves are already in reading order. Where no
+  // straight gutter crosses the page (slanted, interlocking Golden Age
+  // layouts), fall back to growing panels from their cores, but only where
+  // gutters run into the page as a network (2–20% of it). A splash has none,
+  // or is line art on open white background that the flood fills.
+  let method = 'gutter cuts'
+  const perArea = areas.map((a) => {
+    const cuts = detectAreaByCuts(mask, gutter, w, h, a, minArea / areas.length)
+    if (cuts.length >= 2) return cuts
+    const grown = detectArea(mask, gutter, leaky, w, h, a, minArea / areas.length)
+    const share = innerGutterShare(gutter, w, h, a)
+    if (grown.length >= 2 && share >= 0.02 && share <= 0.2) {
+      method = 'grown from cores'
+      return defaultReadingOrder(grown.map(r => toBox(r, w, h))).map(b => fromBox(b, w, h))
+    }
+    return cuts
+  })
   const candidates = perArea.flat().map(r => toBox(r, w, h))
-  const panels = perArea.flatMap(rs => defaultReadingOrder(rs.map(r => toBox(r, w, h))))
+  const panels = perArea.flatMap(rs => rs.map(r => toBox(r, w, h)))
+  const views = panelViews(mask, gutter, w, h, perArea.flat()).map(r => toBox(r, w, h))
 
   // Confidence: a panel layout covers most of the page with a handful of
   // boxes of sensible size, and the gutters are a real share of the page.
@@ -640,28 +956,20 @@ export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detectio
   const covered = panels.reduce((s, p) => s + p.w * p.h, 0)
   const perPage = panels.length / areas.length
   const largest = Math.max(0, ...panels.map(p => p.w * p.h * areas.length))
-  // Artwork fills a panel with ink and colour; a column of text is mostly paper.
-  const inkShare = panels.map((p) => {
-    let n = 0, ink = 0
-    const x0 = Math.floor(p.x * w), x1 = Math.ceil((p.x + p.w) * w), y0 = Math.floor(p.y * h), y1 = Math.ceil((p.y + p.h) * h)
-    for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { n++; ink += 1 - mask[y * w + x]! }
-    return n ? ink / n : 0
-  }).sort((a, b) => a - b)
-  const medianInk = inkShare[Math.floor(inkShare.length / 2)] ?? 0
   const reasons: string[] = []
   let confidence = 1
   if (perPage < 2) { confidence = 0; reasons.push(`${panels.length} panel(s): a splash, cover or full-page image`) }
   if (perPage > 14) { confidence *= 0.2; reasons.push(`${panels.length} boxes: looks like text or an ad`) }
   if (covered < 0.45) { confidence *= covered / 0.45; reasons.push(`panels cover ${Math.round(covered * 100)}% of the page`) }
   if (largest > 0.85) { confidence = 0; reasons.push('one box covers almost the whole page') }
-  if (panels.length && medianInk < 0.35) { confidence *= medianInk / 0.7; reasons.push(`boxes are ${Math.round(medianInk * 100)}% ink: text, not artwork`) }
   if (gutterPx / pageArea < 0.04) { confidence *= 0.5; reasons.push('almost no gutters found') }
   const wholePage = confidence < 0.5
   return {
     panels: wholePage ? [] : panels,
+    views: wholePage ? [] : views,
     wholePage,
     confidence: Math.round(confidence * 100) / 100,
-    reason: reasons.join('; ') || `${panels.length} panels`,
+    reason: reasons.join('; ') || `${panels.length} panels (${method})`,
     paper: paper.map(Math.round) as [number, number, number],
     spread: fold !== null,
     candidates,

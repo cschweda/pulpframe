@@ -116,6 +116,7 @@ async function show(i: number, startAt: 'whole' | 'first' | 'last' = 'whole') {
   try {
     const s = await detectPage(i)
     index.value = i
+    free.value = null
     if (!s) { shown.value = null; error.value = 'This page is drawn by pdf.js; panel view skips it in the spike.'; return }
     shown.value = s
     const n = s.det.panels.length
@@ -139,11 +140,13 @@ function say() {
 }
 
 function next() {
+  free.value = null
   const n = shown.value?.det.panels.length ?? 0
   if (panel.value < n - 1) { panel.value++; say() }
   else void show(index.value + 1, 'whole') // the whole next page first, then its panels
 }
 function prev() {
+  free.value = null
   if (panel.value > 0) { panel.value--; say() }
   else if (panel.value === 0) { panel.value = -1; say() }
   else void show(index.value - 1, 'last')
@@ -152,6 +155,10 @@ function onKey(e: KeyboardEvent) {
   if (mode.value !== 'guided' || (e.target as HTMLElement).closest('input, select, textarea')) return
   if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next() }
   if (e.key === 'ArrowLeft') { e.preventDefault(); prev() }
+  const { w, h } = stageSize.value
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAt(w / 2, h / 2, 1.25) }
+  if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomAt(w / 2, h / 2, 0.8) }
+  if (e.key === '0') { e.preventDefault(); resetView() }
 }
 
 // --- Guided view: the page stays one <img>; a CSS transform moves between panels ---
@@ -167,6 +174,15 @@ watch(stage, (el) => {
 })
 onBeforeUnmount(() => ro?.disconnect())
 
+/** Where the page sits when the reader has moved it by hand; null follows the panels. */
+const free = ref<{ scale: number, tx: number, ty: number } | null>(null)
+const dragging = ref(false)
+
+/** The box to zoom to for a panel: its view (panel plus balloons and captions). */
+function viewOf(s: Shown, i: number): Box | undefined {
+  return s.det.views?.[i] ?? s.det.panels[i]
+}
+
 const view = computed(() => {
   const s = shown.value
   if (!s) return null
@@ -174,17 +190,74 @@ const view = computed(() => {
   const ar = s.det.width / s.det.height
   // The page fitted to the stage: this is "scale 1".
   const dw = Math.min(W, H * ar), dh = dw / ar
-  const box: Box | undefined = panel.value >= 0 ? s.det.panels[panel.value] : undefined
+  const box: Box | undefined = panel.value >= 0 ? viewOf(s, panel.value) : undefined
   let scale = 1, tx = (W - dw) / 2, ty = (H - dh) / 2
   if (box) {
-    const pad = 1.04
+    const pad = 1.03
     const pw = box.w * dw, ph = box.h * dh
     scale = Math.min(W / (pw * pad), H / (ph * pad))
     tx = W / 2 - scale * (box.x * dw + pw / 2)
     ty = H / 2 - scale * (box.y * dh + ph / 2)
   }
-  return { dw, dh, box, transform: `translate(${tx}px, ${ty}px) scale(${scale})` }
+  if (free.value) ({ scale, tx, ty } = free.value)
+  return { dw, dh, box, scale, tx, ty, transform: `translate(${tx}px, ${ty}px) scale(${scale})` }
 })
+
+// Mouse: drag to move the page, wheel to zoom, double-click a panel to go to it.
+const MIN_SCALE = 0.5, MAX_SCALE = 12
+function stagePoint(e: { clientX: number, clientY: number }) {
+  const r = stage.value!.getBoundingClientRect()
+  return { x: e.clientX - r.left, y: e.clientY - r.top }
+}
+function zoomAt(x: number, y: number, factor: number) {
+  const v = view.value
+  if (!v) return
+  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, v.scale * factor))
+  const f = scale / v.scale
+  free.value = { scale, tx: x - (x - v.tx) * f, ty: y - (y - v.ty) * f }
+}
+function onWheel(e: WheelEvent) {
+  e.preventDefault()
+  const { x, y } = stagePoint(e)
+  // Pixel deltas from trackpads, line deltas from mouse wheels.
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
+  zoomAt(x, y, Math.exp(-dy * 0.0015))
+}
+let drag: { id: number, x: number, y: number, tx: number, ty: number, scale: number } | null = null
+function onPointerDown(e: PointerEvent) {
+  if (e.button !== 0 || !view.value) return
+  const v = view.value
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, tx: v.tx, ty: v.ty, scale: v.scale }
+}
+function onPointerMove(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.id) return
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  if (!dragging.value && Math.hypot(dx, dy) < 4) return
+  if (!dragging.value) { dragging.value = true; stage.value?.setPointerCapture(e.pointerId) }
+  free.value = { scale: drag.scale, tx: drag.tx + dx, ty: drag.ty + dy }
+}
+function onPointerUp(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.id) return
+  drag = null
+  dragging.value = false
+}
+function onDoubleClick(e: MouseEvent) {
+  const s = shown.value, v = view.value
+  if (!s || !v) return
+  const { x, y } = stagePoint(e)
+  const px = (x - v.tx) / v.scale / v.dw, py = (y - v.ty) / v.scale / v.dh
+  // The smallest panel under the pointer; outside every panel, the whole page.
+  let hit = -1
+  s.det.panels.forEach((b, i) => {
+    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h && (hit < 0 || b.w * b.h < s.det.panels[hit]!.w * s.det.panels[hit]!.h)) hit = i
+  })
+  free.value = null
+  panel.value = hit
+  say()
+}
+function resetView() {
+  free.value = null
+}
 
 // --- Debug view ---
 
@@ -247,11 +320,14 @@ async function detectAll() {
       <!-- Guided view -->
       <section v-if="mode === 'guided'" aria-label="Guided view" class="space-y-3">
         <div
-          ref="stage" class="stage relative h-[70vh] overflow-hidden rounded"
-          :class="matte === 'black' ? 'bg-black' : 'bg-white'" data-testid="stage"
+          ref="stage" class="stage relative h-[70vh] touch-none overflow-hidden rounded select-none"
+          :class="[matte === 'black' ? 'bg-black' : 'bg-white', dragging ? 'cursor-grabbing' : 'cursor-grab']" data-testid="stage"
+          @wheel="onWheel" @pointerdown="onPointerDown" @pointermove="onPointerMove"
+          @pointerup="onPointerUp" @pointercancel="onPointerUp" @dblclick="onDoubleClick"
         >
           <div
             v-if="shown && view" class="page absolute top-0 left-0 origin-top-left"
+            :class="{ 'by-hand': free }"
             :style="{ width: `${view.dw}px`, height: `${view.dh}px`, transform: view.transform }"
             data-testid="page-layer"
           >
@@ -273,11 +349,18 @@ async function detectAll() {
               <template v-if="shown.det.wholePage"> (read as a whole page)</template>
             </template>
           </span>
+          <UButton icon="i-lucide-zoom-out" variant="ghost" aria-label="Zoom out (minus)" @click="zoomAt(stageSize.w / 2, stageSize.h / 2, 0.8)" />
+          <UButton icon="i-lucide-zoom-in" variant="ghost" aria-label="Zoom in (plus)" @click="zoomAt(stageSize.w / 2, stageSize.h / 2, 1.25)" />
+          <UButton v-if="free" variant="ghost" size="sm" @click="resetView">Back to the panel (0)</UButton>
           <USelect
             v-model="matte" :items="[{ label: 'Black matte', value: 'black' }, { label: 'White matte', value: 'white' }]"
             class="w-40" aria-label="Matte colour"
           />
         </div>
+        <p class="text-sm text-muted">
+          Drag to move the page, scroll to zoom, double-click a panel to zoom to it.
+          Keys: right arrow or Space for the next panel, left arrow for the previous one, + and − to zoom, 0 to go back to the panel.
+        </p>
       </section>
 
       <!-- Debug view -->
@@ -287,6 +370,7 @@ async function detectAll() {
           <div v-for="(b, i) in shown.det.panels" :key="`d${i}`" class="absolute border-4 border-green-600" :style="pct(b)" data-testid="det-box">
             <span class="absolute top-1 left-1 bg-green-700 px-1.5 text-sm font-bold text-white">{{ i + 1 }}</span>
           </div>
+          <div v-for="(b, i) in shown.det.views ?? []" :key="`v${i}`" class="pointer-events-none absolute border-2 border-dashed border-blue-600" :style="pct(b)" data-testid="view-box" />
           <template v-if="shown.det.wholePage">
             <div v-for="(b, i) in shown.det.candidates" :key="`c${i}`" class="absolute border-2 border-dashed border-neutral-500" :style="pct(b)" />
           </template>
@@ -317,6 +401,7 @@ async function detectAll() {
           </dl>
           <p class="text-xs text-muted">
             <span class="font-semibold text-green-700 dark:text-green-400">Green, numbered:</span> detected panels in reading order.
+            <span class="font-semibold text-blue-700 dark:text-blue-400">Blue, dashed:</span> what the guided view shows for each panel (the panel with its balloons and captions).
             <span class="font-semibold text-fuchsia-700 dark:text-fuchsia-400">Magenta:</span> the hand label.
             Dashed grey: candidates rejected when the page falls back to whole-page view.
           </p>
@@ -341,6 +426,9 @@ async function detectAll() {
 }
 .matte {
   transition: inset 450ms, width 450ms, height 450ms, left 450ms, top 450ms;
+}
+.page.by-hand {
+  transition: none;
 }
 .matte-black { box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.88); }
 .matte-white { box-shadow: 0 0 0 200vmax rgb(255 255 255 / 0.9); }

@@ -3,7 +3,8 @@
 Usage: DETECT_ALL=1 pnpm score:panels, then
   uv run --with pillow python3 -I scripts/draw-panels.py <out dir> [name filter] [--sheet cols width]
 Reads test-results/panels/detections.json. Green, numbered: detected panels in
-reading order. Grey: candidates rejected by the confidence check. Magenta,
+reading order. Grey: candidates rejected by the confidence check. Blue, dashed: each panel's
+view (the panel plus its balloons and captions). Magenta,
 dashed: the hand label, when there is one.
 """
 import json, os, sys
@@ -27,6 +28,10 @@ for key, d in dets.items():
     rect = lambda b: [b['x'] * W, b['y'] * H, (b['x'] + b['w']) * W, (b['y'] + b['h']) * H]
     if d['wholePage']:
         for b in d['candidates']: dr.rectangle(rect(b), outline=(120, 120, 120), width=2)
+    for b in d.get('views', []):
+        r = rect(b)
+        for i in range(int(r[0]), int(r[2]), 12): dr.line([i, r[1], min(i + 6, r[2]), r[1]], fill=(0, 90, 255), width=3); dr.line([i, r[3], min(i + 6, r[2]), r[3]], fill=(0, 90, 255), width=3)
+        for i in range(int(r[1]), int(r[3]), 12): dr.line([r[0], i, r[0], min(i + 6, r[3])], fill=(0, 90, 255), width=3); dr.line([r[2], i, r[2], min(i + 6, r[3])], fill=(0, 90, 255), width=3)
     for n, b in enumerate(d['panels']):
         dr.rectangle(rect(b), outline=(0, 200, 0), width=4)
         x0, y0, _, _ = rect(b)

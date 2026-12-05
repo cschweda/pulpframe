@@ -4,7 +4,7 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 
 **Environment:** macOS (Apple silicon), Node 24.22, pnpm 12.23, Nuxt 4.7.1, Nuxt UI 4.13.1, Vite 8.4, Vue 3.5, TypeScript 6.0 (7.0 shipped the day the spike started; not adopted yet), Vitest 5.1.2, Playwright 1.65.2 (Chromium).
 
-**Verdict: Go for Phase 1.** Every hard part works in Chromium: a connected folder that survives reloads, CBZ/CBR/CB7 and image PDFs read in a worker (solid archives through an OPFS page cache), original-bytes display with colour profiles honoured, SQLite in OPFS with one owning tab, fingerprints that survive renames, moves and tagging, and a panel detector at 7 of 7 grid pages on (draft-labelled) public-domain pages. Still open, and needing the author: check the draft panel labels and label some of their own pages (§7b–d), the manual Chrome checks for goal 1, a look at `/color` on a P3 screen, and a solid RAR or RAR5 sample.
+**Verdict: Go for Phase 1.** Every hard part works in Chromium: a connected folder that survives reloads, CBZ/CBR/CB7 and image PDFs read in a worker (solid archives through an OPFS page cache), original-bytes display with colour profiles honoured, SQLite in OPFS with one owning tab, fingerprints that survive renames, moves and tagging, and a gutter-cut panel detector that reads rows left to right and keeps balloons in view (6 of 7 draft-labelled grid pages; the author's Savage Sword pages checked by eye). Still open, and needing the author: check the draft panel labels and label some of their own pages (§7b–d), the manual Chrome checks for goal 1, a look at `/color` on a P3 screen, and a solid RAR or RAR5 sample.
 
 | Goal | Status | Go / no-go |
 |---|---|---|
@@ -16,7 +16,7 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 | 6 Full-color display | Done (wide gamut needs a look on a real P3 screen) | Go |
 | 4 Local database | Done | Go |
 | 5 Fingerprinting | Done | Go |
-| 7b–d Detector + scoring | Done (on draft labels; needs the author's labels) | Go, provisionally |
+| 7b–d Detector + scoring | Done (draft labels; author's pages checked by eye, not yet labelled) | Go, provisionally |
 
 ---
 
@@ -131,24 +131,38 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 
 ## 7b–d: Panel detector, scoring, debug and guided views — Go, provisionally
 
-**The number: 7 of 7 standard-grid pages correct (100%), 11 of 12 labelled pages overall**, by the design.md §10 rule (every panel matched at IoU ≥ 0.85, no extra boxes, same reading order; non-story pages must fall back to whole page). The same result in Node (`pnpm score:panels`) and in Chromium through the worker. **But the labels are drafts by Claude and the grid sample is only 7 Pirates Comics pages**, so this is promising, not settled; see "What the number is worth" below.
+**The number: 6 of 7 standard-grid pages correct (86%), 9 of 12 labelled pages overall**, by the design.md §10 rule (every panel matched at IoU ≥ 0.85, no extra boxes, same reading order; non-story pages must fall back to whole page). Same result in Node (`pnpm score:panels`) and in Chromium through the worker. The one grid miss (p018) is a panel with no right border, whose edge is a judgement call. Synthetic grids: 92.5%. **The labels are drafts by Claude and the grid sample is 7 Pirates Comics pages**; see "What the number is worth" below.
 
-**The detector** (`packages/panels/src/detect.ts`, version `gutter-flood-8`, pure TypeScript, about 160 ms a page in Node and in the worker):
+**Rewritten after the author's first look.** The first version (`gutter-flood-8`, 7 of 7 on the same labels) grew panels as blobs from the artwork and boxed each blob. On the author's Savage Sword of Conan pages (black-and-white magazine art with a lot of white inside panels) the blobs leaked and fragmented: overlapping boxes, panels cut in pieces, splash pages chopped up, reading order sorted afterwards from messy boxes. The labelled Pirates pages hid this. Lesson: **the author's own pages must be in the test set**, even unlabelled (overlays checked by eye, `DETECT_ALL=1`).
+
+**The detector** (`packages/panels/src/detect.ts`, version `gutter-cut-1`, pure TypeScript, about 300 ms a page in Node and in the worker):
 1. Shrink to about 1000 px on the long side.
-2. **Sample this page's paper colour** from its margins (the most common light colour, plus its spread) instead of assuming white. Measured: Pirates paper rgb(235, 201, 100), Jumbo rgb(252, 251, 248), the author's Conan scans around rgb(245, 216, 189).
-3. Paper mask (close to the paper colour, or lighter and unsaturated), with a 3×3 majority filter for specks.
-4. **Gutters:** flood the paper from the page edge. Curved and slanted gutters (Jumbo's Fiction House layouts) are no harder than straight ones.
-5. **Balloons across gutters**, the main difficulty on Golden Age pages, where nearly every gutter is crossed: a second, "leaky" flood ignores ink lines thinner than about 6 px (balloon outlines), so balloons that touch a gutter become gutter too. What's left are panel cores; every panel pixel is then given to its nearest core, so balloons still belong to a panel.
-6. Cores that meet along most of their side (a pale panel the leaky flood got into) are joined; ones that meet at a narrow neck (a balloon bridge) stay apart.
-7. Straight, possibly slanted cuts split what's still joined, but only along a band that is almost all paper, with a panel border on both sides and artwork on both sides.
-8. Box edges snap back to the panel border when a balloon pokes out past it.
-9. Two-page spreads split at the fold first (none in the test set; the Pirates scans looked like spreads in a contact sheet but are single pages).
-10. **Whole page** when there are fewer than 2 panels, more than 14, low coverage, one box covering the page, or **boxes that are mostly paper** (text columns): the letters page, the pulp's text page and the Charles Atlas ad all fall back correctly.
-11. Reading order: rows top to bottom, left to right within a row (`defaultReadingOrder`).
+2. **Sample this page's paper colour** from its margins instead of assuming white. Measured: Pirates rgb(235, 201, 100), Jumbo rgb(252, 251, 248), Savage Sword around rgb(245, 216, 189).
+3. Paper mask (close to the paper colour, or lighter and unsaturated), with a 3×3 majority filter for specks. Flood the paper from the page edge: everything the flood reaches is gutter or margin.
+4. **Gutter cuts.** Split the page along a gutter, rows first, then panels within a row, then again inside each piece. The pieces are the panels, already in reading order (top row first, left to right within it, and the same inside nested blocks), and they cannot overlap. A band counts as a gutter when it is:
+   - **level**: every slant up to 2% (scanner skew) is tried in 1 px steps; steeper ones only win where no level gutter exists;
+   - **mostly paper** (≥ 85%), so balloons and art crossing it are allowed;
+   - **open to the margin** (≥ 60% of its paper reached by the flood), so white sky fenced in by a panel's border is never a gutter;
+   - **not crossed by a panel border anywhere**: a straight thin ink line running on beyond it (6% of the page on one side, 3% on the other) with paper on the same side all along. That last condition tells a border (gutter outside it) from a black mass of hair or shadow breaking into the gutter;
+   - leaving **artwork, not a sliver**, on each side: at least 8% of the page thick, and a side under 15% thick needs ≥ 35% ink. So a strip of captions or balloons stays with its panel instead of becoming one.
+5. **Fallback for layouts no straight gutter crosses** (slanted, interlocking Golden Age pages such as Jumbo's): grow panels from cores fenced off by the gutters, as the first version did. Used only when the gutters form a network (2–20% of the content area). Savage Sword splashes are line art on open white background (42–67%) and stay whole-page.
+6. **Each panel's view** (`views`, parallel to `panels`): the border box grown to take in everything that belongs to it, so **balloons and captions are never cut off** in the guided view:
+   - balloons and caption boxes (paper enclosed by an outline): every panel holding part of one gets all of it, even where panel boxes overlap;
+   - ink connected to the panel that crosses its border;
+   - free caption text in a gutter: the nearest panel, the one below on a tie.
+
+   `panels` stays the border box for labels and scoring.
+7. Two-page spreads split at the fold first.
+8. **Whole page** when there are fewer than 2 panels, more than 14, low coverage, or one box covering the page. The old "boxes are mostly paper, so text" check is gone: it sent a plain 10-panel Savage Sword page (fine line art) to whole page.
+
+**On the author's pages** (31 Savage Sword of Conan pages, unlabelled, checked by eye): splashes and covers are shown whole, story pages are split into rows and read left to right, and no boxes overlap. Known misses:
+- **066-p014:** two rows share one continuous frame line, with white space between them. That looks exactly like sky inside a single panel, so it isn't split.
+- **069-p050:** a subscription ad is split instead of shown whole. Ads: Jumbo p051 too.
+- Pirates p003 (title splash with small panels) also gets panels; it's labelled whole page.
 
 **Scoring** (`packages/panels/src/score.ts`, `scoring.test.ts`; `pnpm score:panels`): scores `packages/panels/fixtures/labels` against `fixtures/pages`, and `local-comics/labels` against `local-comics/pages` when present. Prints % correct, the standard-grid %, the worst pages and timings; writes `test-results/panel-score.json`. `DETECT_ALL=1` also detects unlabelled pages, and `scripts/draw-panels.py` draws the results for checking by eye. Labels gained an optional `layout: 'grid' | 'irregular'` (set in `/label`), since the target is about grid pages.
 
-**Synthetic stress set** (`synthetic.ts`): 50 generated pages with exact boxes (40 grids on five paper colours with ±1° skew, specks, pale shapes and balloons across gutters; 5 splashes; 5 text pages). 74% correct, grid pages 67.5%. It's harder than the real pages, because the generator lets pale shapes and balloons erase panel borders; it runs in `pnpm test` with a floor of 65% to catch regressions.
+**Synthetic stress set** (`synthetic.ts`): 50 generated pages with exact boxes (40 grids on five paper colours with ±1° skew, specks, pale shapes and balloons across gutters; 5 splashes; 5 text pages). 94% correct, grid pages 92.5%. It runs in `pnpm test` with a regression floor of 85%.
 
 **What the number is worth:**
 - The 12 labelled pages are **drafts by Claude**: boxes read by eye off a fine grid of each page, then each edge snapped to the strongest border line nearby (`scripts/snap-draft-labels.py`, inputs in `scripts/panel-label-drafts.json`). The detector's output was never used to place a box. Each label says so in its `note`. The first readings, off a coarse grid, were up to 5% wrong and were all redone on a 2% grid. One snapped edge jumped to the wrong border (a balloon breaking a panel's top border) and is now pinned.
@@ -159,8 +173,11 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 **Debug and guided views** (`/panels`):
 - Detection runs in a worker (`@pulpframe/panels/client`): it decodes the page, draws it at full size (up to 3000 px) on an sRGB OffscreenCanvas and runs the same code as Node. Letting the browser downscale first changed the results (5 of 7 instead of 7 of 7), so the detector does its own shrinking everywhere. The next page is detected ahead of the reader.
 - Debug view: detected boxes numbered in reading order, the label's boxes, rejected candidates on whole-page pages, the reason, confidence, paper colour, timings, the per-page verdict, and "Score all labelled pages".
-- Guided view: the page is one `<img>` of the original bytes; moving between panels animates a CSS `transform` (translate and scale) on it, with a black or white matte around the current panel. With `prefers-reduced-motion` the change is instant. Right arrow, Space and Left arrow work, and position changes are announced ("Panel 2 of 6, page 26"). At the last panel, Next shows the whole next page, then its first panel (§7.2). Works on the test pages, on picked images and on any comic (CBZ, CBR, CB7, image-only PDF pages). `?page=26&panel=4` opens a test page at a panel.
-- Tests: the browser score (≥ 80% of grid pages), the guided transform and keyboard, reduced motion. Dev server and static build. axe AA: 0 violations on `/panels` and `/label`.
+- Guided view: the page is one `<img>` of the original bytes. Moving between panels animates a CSS `transform` (translate and scale) on it, zoomed to the panel's **view** (with its balloons and captions), with a black or white matte around it. With `prefers-reduced-motion` the change is instant. At the last panel, Next shows the whole next page, then its first panel (§7.2). `?page=26&panel=4` opens a test page at a panel.
+  - **Mouse:** drag to move the page anywhere, the wheel zooms in and out around the pointer, and double-clicking a panel zooms to it. Anything the detector gets wrong can always be reached by hand. The next panel snaps back.
+  - **Keyboard:** Right arrow or Space and Left arrow move between panels; + and − zoom; 0 returns to the panel. Buttons do the same. Position changes are announced.
+  - Works on the test pages, on picked images and on any comic (CBZ, CBR, CB7, image-only PDF pages).
+- Tests: the browser score (≥ 80% of grid pages); the guided transform and keyboard; reduced motion; wheel zoom, drag and double-click; views containing their panels. axe AA: 0 violations on `/panels` and `/label`.
 - The static build includes the 20 MB of test pages when `fixtures/pages/` exists on the build machine. Leave that folder out of a production build.
 
 ## Extra: ZIPs of comics ("collections")
@@ -198,7 +215,8 @@ Asked for during the spike: point the reader at a ZIP that holds comics, browse 
 20. **§5 fingerprint:** keep it as written (size + first/last 64 KB, SHA-256), and say what the string looks like (`fp1-<size>-<hash>`) so a future version can change the scheme. Fingerprint only new or changed files (size + mtime) on rescan.
 21. **§5 schema:** add `issue.pages_key` (page count + names) and a `fingerprint_alias (old_fingerprint, fingerprint, reason, linked_at)` table; resolve a fingerprint through the alias whenever progress or panel maps are looked up, so an untagged copy elsewhere (another machine, sync) still finds its data.
 22. **§5 fallback:** specify the order (fingerprint, then path + pages, else new) and the conflict rules (newer progress wins, edited beats detected). Decide whether a file moved and tagged in one go, or converted CBR→CBZ by a tagger, should be matched by pages alone when there's exactly one candidate; the spike doesn't.
-23. **§7.2 detector:** use this approach (paper colour from the page's margins, gutters by flooding from the edge, a second flood that sees through balloon outlines, whole-page fallback when the boxes are mostly paper). Rectangles are fine as zoom targets for slanted and curved panels: label and detect bounding boxes.
+23. **§7.2 detector:** use gutter cuts as the main method, since the reading order falls out of the cuts. Keep the blob growing only as a fallback for layouts no straight gutter crosses. Rectangles are fine as zoom targets for slanted and curved panels: label and detect bounding boxes.
 24. **§10 measurement:** add `layout: grid | irregular` to the label format and report the grid score separately; it's the number the ≥80% target means. The author should check the draft labels at `/label` (a few minutes; the notes say which are drafts) and label 20–30 of their own Conan and Sgt. Rock pages before Phase 2 leans on this number.
-25. **§7.2 captions:** many Golden Age captions sit above the panel border, outside it. Labels and detection use the border box; the guided view should attach a floating caption to the panel below it (or widen that panel's zoom to include it) so it isn't skipped.
+25. **§7.2 what the reader sees:** a panel's zoom target is its **view**: the border box plus every balloon and caption that touches or floats beside it. A cut-off balloon makes the guided view useless (the author's words). Detection results carry both boxes; labels and scoring use the border box. The reader can always drag, wheel-zoom and double-click, so a wrong box never hides anything.
 26. **§7.2 pipeline:** detection decodes the page itself in the worker, at full size, so the result doesn't depend on the browser's resampling. About 160 ms a page is fine for "detect once, ahead of the reader, cache by fingerprint".
+27. **§10 test set:** include the author's own pages from the start. A detector tuned on one publisher's pages can look perfect there (7 of 7) and fail on the books the author actually reads.
