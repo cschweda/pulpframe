@@ -9,11 +9,11 @@ import wasmUrl from 'libarchive-wasm/dist/libarchive.wasm?url'
 import { findCollection, pagesInFolder, type CollectionItem } from './collection'
 import { MemoryArchive } from './memory-archive'
 import { MAX_NESTED_BYTES, clearUnpacked, unpacked } from './nested-store'
-import { PageCache, cacheKey, clearPageCache } from './page-cache'
+import { PageCache, cacheKey, clearPageCache, evictPageCache, pageCacheEntries } from './page-cache'
 import { JPEG_HEAD_BYTES, withIcc } from './jpeg-icc'
 import { planPdf } from './pdf-plan'
 import { findComicInfo, orderPages, pageType } from './pages'
-import type { InspectResult, PageResult, Request, WorkerMessage } from './protocol'
+import type { CacheInfo, InspectResult, PageResult, Request, WorkerMessage } from './protocol'
 import { kindFromExtension, sameFamily, sniffFile } from './sniff'
 import type { Opened, OpenedComic, PageRef } from './types'
 import { ZipArchive } from './zip-archive'
@@ -46,6 +46,13 @@ interface LibComic {
 }
 
 const comics = new Map<string, ZipComic | LibComic | PdfComic | Collection>()
+/** The page cache's size limit (design.md §14 #4: about 2 GB by default; set from the app's settings). */
+let cacheLimit = 2 * 1024 ** 3
+
+async function cacheInfo(): Promise<CacheInfo> {
+  const entries = await pageCacheEntries()
+  return { bytes: entries.reduce((n, e) => n + e.bytes, 0), comics: entries.length, limit: cacheLimit }
+}
 let lib: Promise<LibarchiveWasm> | null = null
 const getLib = () => (lib ??= libarchiveWasm({ locateFile: () => wasmUrl }))
 
@@ -200,6 +207,7 @@ async function extractAll(id: string, comic: LibComic, arc: MemoryArchive) {
       }
     }
     await comic.cache.finish({ version: 1, pages: comic.pages.map(({ path, size, type }) => ({ path, size, type })), complete: true })
+    await evictPageCache(cacheLimit, comic.cache.key).catch(() => {})
   } catch (e) {
     comic.error = (e as Error).message
   } finally {
@@ -351,6 +359,12 @@ self.onmessage = async (ev: MessageEvent<Request & { reqId: number }>) => {
       case 'close': result = await close(req.id); break
       case 'clearCache': result = await Promise.all([clearPageCache(), clearUnpacked()]); break
       case 'inspect': result = await inspect(req.file, req.thumbWidth); break
+      case 'cacheInfo': result = await cacheInfo(); break
+      case 'setCacheLimit':
+        cacheLimit = Math.max(0, req.bytes)
+        await evictPageCache(cacheLimit, [...comics.values()].find(c => c.kind === 'lib')?.cache.key).catch(() => {})
+        result = await cacheInfo()
+        break
     }
     post({ type: 'reply', reqId, ok: true, result })
   } catch (e) {

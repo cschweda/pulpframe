@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clearApp, makeLibrary } from './app-helpers'
+import { clearApp, gotoApp, makeLibrary } from './app-helpers'
 
 /** Phase 1: add a library, scan it, browse covers, rename and remove it. */
 
@@ -10,7 +10,7 @@ test('add a library, scan it, browse covers, rename and remove it', async ({ pag
   await page.goto('/spike')
   await clearApp(page)
   await makeLibrary(page)
-  await page.goto('/')
+  await gotoApp(page, '/')
 
   // Empty home: one clear call to action.
   await expect(page.getByTestId('empty-home')).toBeVisible({ timeout: 20_000 })
@@ -63,7 +63,7 @@ test('browse: group, search, filter, arrow keys, continue reading', async ({ pag
   await page.goto('/spike')
   await clearApp(page)
   await makeLibrary(page)
-  await page.goto('/')
+  await gotoApp(page, '/')
   await page.getByTestId('empty-home').getByRole('button', { name: 'Add a library…' }).click()
   await expect(page).toHaveURL(/\/libraries\//)
   await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
@@ -103,7 +103,7 @@ test('browse: group, search, filter, arrow keys, continue reading', async ({ pag
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
   await page.waitForTimeout(600)
-  await page.goto('/')
+  await gotoApp(page, '/')
   await expect(page.getByRole('list', { name: 'Continue reading' }).getByTestId('cover-card')).toHaveText([/Conan the Barbarian #1.*Page 3 of 11/])
   await expect(page.getByTestId('unread-link')).toHaveText('2 unread comics')
   await page.getByTestId('unread-link').click()

@@ -43,6 +43,7 @@ export class PageCache {
       const m = JSON.parse(await f.text()) as CacheManifest
       if (m.version !== 1 || !m.complete) return null
       this.dir = dir
+      await touch(dir)
       return m
     } catch {
       return null
@@ -91,6 +92,7 @@ export class PageCache {
     } finally {
       h.close()
     }
+    await touch(this.dir)
   }
 
   async get(index: number, type: string): Promise<{ blob: Blob, from: 'cache' | 'memory' } | null> {
@@ -105,6 +107,61 @@ export class PageCache {
       return null
     }
   }
+}
+
+/** Mark a cached comic as just read: its "used" file's time decides what is evicted first. */
+async function touch(dir: FileSystemDirectoryHandle) {
+  try {
+    const h = await (await dir.getFileHandle('used', { create: true })).createSyncAccessHandle()
+    try {
+      h.truncate(0)
+      h.write(new TextEncoder().encode(String(Date.now())), { at: 0 })
+      h.flush()
+    } finally {
+      h.close()
+    }
+  } catch {}
+}
+
+export interface CacheEntry { key: string, bytes: number, usedAt: number }
+
+/** What the page cache holds: one entry per comic, with its size and when it was last read. */
+export async function pageCacheEntries(): Promise<CacheEntry[]> {
+  const out: CacheEntry[] = []
+  let r: FileSystemDirectoryHandle
+  try { r = await root() } catch { return out }
+  for await (const [key, handle] of (r as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+    if (handle.kind !== 'directory') continue
+    let bytes = 0
+    let usedAt = 0
+    for await (const [name, f] of (handle as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+      if (f.kind !== 'file') continue
+      const file = await (f as FileSystemFileHandle).getFile()
+      bytes += file.size
+      if (name === 'used') usedAt = Number(await file.text()) || file.lastModified
+    }
+    out.push({ key, bytes, usedAt })
+  }
+  return out
+}
+
+/**
+ * Keep the cache under `limit` bytes (design.md §12, §14 #4): the comics read
+ * longest ago go first; `keep` (the one being read) never does.
+ */
+export async function evictPageCache(limit: number, keep?: string): Promise<number> {
+  const entries = (await pageCacheEntries()).sort((a, b) => a.usedAt - b.usedAt)
+  let total = entries.reduce((n, e) => n + e.bytes, 0)
+  let removed = 0
+  const r = await root()
+  for (const e of entries) {
+    if (total <= limit) break
+    if (e.key === keep) continue
+    await r.removeEntry(e.key, { recursive: true }).catch(() => {})
+    total -= e.bytes
+    removed++
+  }
+  return removed
 }
 
 export async function clearPageCache(): Promise<void> {

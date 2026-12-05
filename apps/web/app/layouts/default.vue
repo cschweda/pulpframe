@@ -2,7 +2,10 @@
 import type { NavigationMenuItem } from '@nuxt/ui'
 
 const cat = useCatalog()
+const settings = useSettings()
 onMounted(() => { void cat.start() })
+// Settings apply app-wide (the page-cache limit) once the database is open.
+watch(cat.version, () => { void settings.load() })
 
 const main = computed<NavigationMenuItem[]>(() => [
   { label: 'Home', icon: 'i-lucide-house', to: '/' },

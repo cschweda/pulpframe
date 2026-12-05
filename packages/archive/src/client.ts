@@ -3,10 +3,10 @@
  * @pulpframe/archive the UI imports; nothing here decompresses anything.
  */
 import { PdfRenderer, type RenderResult } from './pdf-render'
-import type { InspectResult, PageResult, Request, Responses, WorkerMessage } from './protocol'
+import type { CacheInfo, InspectResult, PageResult, Request, Responses, WorkerMessage } from './protocol'
 import type { ExtractProgress, Opened } from './types'
 
-export type { InspectResult, PageResult } from './protocol'
+export type { CacheInfo, InspectResult, PageResult } from './protocol'
 export type { RenderResult } from './pdf-render'
 
 export interface ComicReaderOptions {
@@ -111,6 +111,10 @@ export class ComicReader {
     return this.call({ op: 'close', id })
   }
   clearCache(): Promise<void> { return this.call({ op: 'clearCache' }) }
+  /** How much the extracted-page cache holds, and its limit. */
+  cacheInfo(): Promise<CacheInfo> { return this.call({ op: 'cacheInfo' }) }
+  /** Set the cache's size limit; the comics read longest ago are removed to fit. */
+  setCacheLimit(bytes: number): Promise<CacheInfo> { return this.call({ op: 'setCacheLimit', bytes }) }
 
   onProgress(fn: (p: ExtractProgress) => void): () => void {
     this.listeners.add(fn)

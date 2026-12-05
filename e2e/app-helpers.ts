@@ -40,3 +40,19 @@ export async function clearApp(page: Page) {
     })
   })
 }
+
+/**
+ * Go to an app page and wait for it to start. Under parallel test load the dev
+ * server sometimes refuses a script request, leaving the page blank; one reload
+ * fixes that (it is the dev server, not the app).
+ */
+export async function gotoApp(page: Page, url: string) {
+  await page.goto(url)
+  const shell = page.locator('#main')
+  try {
+    await shell.waitFor({ timeout: 15_000 })
+  } catch {
+    await page.reload()
+    await shell.waitFor({ timeout: 30_000 })
+  }
+}

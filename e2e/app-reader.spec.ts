@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { clearApp, makeLibrary } from './app-helpers'
+import { clearApp, gotoApp, makeLibrary } from './app-helpers'
 
 /** Phase 1 reader (design.md §7.1): turning pages, spreads, progress, resume; CBZ, CB7 and PDF. */
 test('read a comic: keys, clicks, spreads, overview, progress and resume', async ({ page }) => {
@@ -7,7 +7,7 @@ test('read a comic: keys, clicks, spreads, overview, progress and resume', async
   await page.goto('/spike')
   await clearApp(page)
   await makeLibrary(page)
-  await page.goto('/')
+  await gotoApp(page, '/')
   await page.getByTestId('empty-home').getByRole('button', { name: 'Add a library…' }).click()
   await expect(page).toHaveURL(/\/libraries\//)
   await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })

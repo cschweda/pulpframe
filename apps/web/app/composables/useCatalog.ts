@@ -154,6 +154,18 @@ async function reconnect() {
   announce(granted.length === waiting.length ? 'Libraries reconnected.' : `${granted.length} of ${waiting.length} libraries reconnected.`)
 }
 
+/** The whole database as a file (design.md §12): progress, panel corrections, the catalog, settings. */
+async function exportBackup(): Promise<Blob> {
+  return need().exportBackup()
+}
+
+/** Replace the database with a backup. Folder connections stay as they are in this browser. */
+async function importBackup(file: Blob) {
+  await need().importBackup(file)
+  await refreshLibraries()
+  version.value++
+}
+
 async function takeOver() {
   await lock?.takeOver()
 }
@@ -162,7 +174,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    start, scan, addLibrary, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce,
+    start, scan, addLibrary, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce, exportBackup, importBackup,
     store: () => store,
     source,
     reader: getReader,

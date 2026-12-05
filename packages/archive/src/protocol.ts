@@ -7,6 +7,8 @@ export type Request =
   | { op: 'close', id: string }
   | { op: 'clearCache' }
   | { op: 'inspect', file: File | File[], thumbWidth: number }
+  | { op: 'cacheInfo' }
+  | { op: 'setCacheLimit', bytes: number }
 
 export interface PageResult {
   blob: Blob
@@ -30,8 +32,12 @@ export interface InspectResult {
   ms: number
 }
 
+export interface CacheInfo { bytes: number, comics: number, limit: number }
+
 export type Responses = {
   inspect: InspectResult
+  cacheInfo: CacheInfo
+  setCacheLimit: CacheInfo
   open: Opened
   openItem: Opened
   page: PageResult
