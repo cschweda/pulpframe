@@ -61,7 +61,7 @@ export interface Detection {
   debug?: { width: number, height: number, paper: Uint8Array, gutter: Uint8Array, leaky: Uint8Array }
 }
 
-export const DETECTOR_VERSION = 'gutter-cut-3'
+export const DETECTOR_VERSION = 'gutter-cut-4'
 
 /** Bridges narrower than 2x this fraction of the page's long side are cut (balloons across gutters). */
 const BRIDGE = 0.012
@@ -879,15 +879,38 @@ function balloonStops(balloons: Rect[], area: Rect, w: number, h: number): Rect[
   const aw = area.x1 - area.x0 + 1, ah = area.y1 - area.y0 + 1
   const inArea = balloons.filter(b => intersects(b, area))
   if (!inArea.length) return []
-  const ordered = defaultReadingOrder(inArea.map(r => toBox(r, w, h))).map(b => fromBox(b, w, h))
-  const maxW = aw * 0.6, maxH = ah * 0.4
-  const groups: Rect[] = []
-  for (const b of ordered) {
-    const last = groups.at(-1)
-    const u = last && union(last, b)
-    if (u && u.x1 - u.x0 + 1 <= maxW && u.y1 - u.y0 + 1 <= maxH) groups[groups.length - 1] = u
-    else groups.push({ ...b })
+  // Units: balloons whose boxes overlap (joined balloons of one speaker) go
+  // together. Then units in reading order.
+  let units = inArea.map(r => ({ ...r }))
+  for (let merged = true; merged;) {
+    merged = false
+    outer: for (let a = 0; a < units.length; a++) {
+      for (let c = a + 1; c < units.length; c++) {
+        if (!intersects(units[a]!, units[c]!)) continue
+        units[a] = union(units[a]!, units[c]!)
+        units.splice(c, 1)
+        merged = true
+        break outer
+      }
+    }
   }
+  units = defaultReadingOrder(units.map(r => toBox(r, w, h))).map(b => fromBox(b, w, h))
+  // Groups fill in reading order while they fit a screen-sized part of the
+  // page and their box touches no other unit (or the stop would cut it).
+  const maxW = aw * 0.6, maxH = ah * 0.3
+  const groupBoxes: Rect[] = []
+  const taken = new Set<number>()
+  units.forEach((u, i) => {
+    const last = groupBoxes.at(-1)
+    if (last) {
+      const g = union(last, u)
+      const fits = g.x1 - g.x0 + 1 <= maxW && g.y1 - g.y0 + 1 <= maxH
+      const clear = units.every((o, j) => j === i || taken.has(j) ? !intersects(g, o) || contains(g, o) : !intersects(g, o))
+      if (fits && clear) { groupBoxes[groupBoxes.length - 1] = g; taken.add(i); return }
+    }
+    groupBoxes.push({ ...u })
+    taken.add(i)
+  })
   const minW = Math.round(aw * 0.5), minH = Math.round(ah * 0.3)
   const widen = (lo: number, hi: number, min: number, a0: number, a1: number): [number, number] => {
     const len = hi - lo + 1
@@ -896,22 +919,26 @@ function balloonStops(balloons: Rect[], area: Rect, w: number, h: number): Rect[
     n0 = Math.max(a0, Math.min(n0, a1 - min + 1))
     return [n0, Math.min(a1, n0 + min - 1)]
   }
-  const stops = groups.map((g) => {
+  const stops = groupBoxes.map((g) => {
     const [x0, x1] = widen(g.x0, g.x1, minW, area.x0, area.x1)
     const [y0, y1] = widen(g.y0, g.y1, minH, area.y0, area.y1)
     const v = { x0, y0, x1, y1 }
     // Widening for context mustn't cut another stop's balloon: pull the
     // edge back to leave it out whole (never into this stop's own balloons).
-    for (const b of inArea) {
-      if (!intersects(v, b) || contains(v, b) || contains(g, b)) continue
+    // Repeated: pulling one edge back can cut a balloon that was whole before.
+    for (let pass = 0, changed = true; changed && pass < 10; pass++) {
+      changed = false
+      for (const b of inArea) {
+        if (!intersects(v, b) || contains(v, b) || contains(g, b)) continue
       const options: [keyof Rect, number][] = []
       if (b.x1 < g.x0) options.push(['x0', b.x1 + 1])
       if (b.x0 > g.x1) options.push(['x1', b.x0 - 1])
       if (b.y1 < g.y0) options.push(['y0', b.y1 + 1])
       if (b.y0 > g.y1) options.push(['y1', b.y0 - 1])
       const lost = ([k, n]: [keyof Rect, number]) => Math.abs(v[k] - n) * (k[0] === 'x' ? v.y1 - v.y0 : v.x1 - v.x0)
-      const best = options.sort((p, q) => lost(p) - lost(q))[0]
-      if (best) v[best[0]] = best[1]
+        const best = options.sort((p, q) => lost(p) - lost(q))[0]
+        if (best) { v[best[0]] = best[1]; changed = true }
+      }
     }
     return v
   })
