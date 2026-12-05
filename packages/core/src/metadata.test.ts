@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { issueMetadata, parseComicInfo, parseFileName } from './metadata'
+
+describe('parseFileName', () => {
+  const cases: [string, string | undefined, Partial<ReturnType<typeof parseFileName>>][] = [
+    ['Conan the Barbarian 012 (1971).cbz', undefined, { series: 'Conan the Barbarian', number: '12', year: 1971 }],
+    ['Sgt. Rock #302 (1977).cbr', undefined, { series: 'Sgt. Rock', number: '302', year: 1977 }],
+    ['Savage Sword of Conan v1 069 (1981) (c2c) (Group-DCP).cbr', undefined, { series: 'Savage Sword of Conan', volume: 1, number: '69', year: 1981 }],
+    ['Savage Sword of Conan 069.cbz', undefined, { series: 'Savage Sword of Conan', number: '69', year: null }],
+    ['Pirates Comics 001 (Hillman 1950).cbz', undefined, { series: 'Pirates Comics', number: '1', year: 1950 }],
+    ['Conan the Barbarian #1 - The Coming of Conan.cbz', undefined, { series: 'Conan the Barbarian', number: '1', title: 'The Coming of Conan' }],
+    ['Conan_the_Barbarian_024_(1973).cbz', undefined, { series: 'Conan the Barbarian', number: '24', year: 1973 }],
+    ['Conan.the.Barbarian.025.1973.cbr', undefined, { series: 'Conan the Barbarian', number: '25', year: 1973 }],
+    ['Jumbo Comics 105 [Fiction House] (1947).cbz', undefined, { series: 'Jumbo Comics', number: '105', year: 1947 }],
+    ['Batman 000 (1994).cbz', undefined, { series: 'Batman', number: '0', year: 1994 }],
+    ['Uncanny X-Men 012.1 (2012).cbz', undefined, { series: 'Uncanny X-Men', number: '12.1', year: 2012 }],
+    ['2000 AD 0042 (1977).cbz', undefined, { series: '2000 AD', number: '42', year: 1977 }],
+    ['Sgt. Rock Annual 2 (1982).cbr', undefined, { series: 'Sgt. Rock Annual', number: '2', year: 1982 }],
+    // No number at all: a graphic novel or one-shot.
+    ['The Hobbit (1989).cbz', undefined, { series: 'The Hobbit', number: null, year: 1989 }],
+    // A bare number: the series comes from the folder.
+    ['012.cbz', 'Conan the Barbarian (1970)/012.cbz', { series: 'Conan the Barbarian', number: '12', year: null }],
+    ['Issue 7.cbz', 'Sgt Rock/Issue 7.cbz', { series: 'Sgt Rock', number: '7' }],
+    // An image folder (no extension).
+    ['Pepper&Carrot ep01', undefined, { series: 'Pepper&Carrot', number: '1' }],
+  ]
+  for (const [name, path, want] of cases) {
+    it(name, () => expect(parseFileName(name, path)).toMatchObject(want))
+  }
+})
+
+describe('parseComicInfo', () => {
+  it('reads the fields the catalog uses, decoding entities', () => {
+    const xml = `<?xml version="1.0"?>
+<ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Title>Tower of the Elephant</Title>
+  <Series>Conan the Barbarian</Series>
+  <Number>4</Number>
+  <Volume>1970</Volume>
+  <Year>1971</Year>
+  <Publisher>Marvel &amp; Co</Publisher>
+  <Summary><![CDATA[Conan & the tower.]]></Summary>
+  <Manga>No</Manga>
+</ComicInfo>`
+    expect(parseComicInfo(xml)).toMatchObject({
+      title: 'Tower of the Elephant', series: 'Conan the Barbarian', number: '4', year: 1971, publisher: 'Marvel & Co', summary: 'Conan & the tower.', rtl: false,
+    })
+  })
+
+  it('manga right to left; bad or empty input gives nothing', () => {
+    expect(parseComicInfo('<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>').rtl).toBe(true)
+    expect(parseComicInfo('not xml')).toEqual({})
+    expect(parseComicInfo('<ComicInfo><Year>abc</Year><Series> </Series></ComicInfo>')).toEqual({})
+  })
+})
+
+describe('issueMetadata', () => {
+  it('ComicInfo wins field by field over the file name', () => {
+    const m = issueMetadata('Conan 004 (1971).cbz', 'Conan 004 (1971).cbz', '<ComicInfo><Series>Conan the Barbarian</Series><Title>Tower of the Elephant</Title></ComicInfo>')
+    expect(m).toMatchObject({ series: 'Conan the Barbarian', number: '4', year: 1971, title: 'Tower of the Elephant' })
+  })
+})
