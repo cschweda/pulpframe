@@ -125,11 +125,12 @@ test('the guided view shows each panel with its balloons and captions', async ({
   }
 })
 
-test('an uncertain page is shown whole; panels fixed by hand are saved and used', async ({ page }) => {
+test('a page with no clear gutters is read by its balloons; panels fixed by hand are saved and used', async ({ page }) => {
   // Jumbo p009 (page 3): curved, interlocking panels the detector can't find reliably.
   await page.goto('/panels?page=3')
-  await expect(page.getByTestId('uncertain')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByTestId('position')).toContainText('read as a whole page')
+  await expect(page.getByTestId('uncertain')).toContainText('read by its speech balloons', { timeout: 30_000 })
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByTestId('position')).toContainText(/Panel 1 of \d+/)
 
   await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Fix panels' }).click()
   const layer = page.getByTestId('edit-layer')

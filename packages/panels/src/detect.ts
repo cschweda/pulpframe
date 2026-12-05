@@ -17,7 +17,9 @@
  *    captions, on each side. Balloons and art may cross it.
  * 6. Pages no straight gutter crosses (slanted, interlocking Golden Age
  *    layouts): panels grown from cores the gutters fence off are only a
- *    guess, so the page is shown whole and marked uncertain (fix by hand).
+ *    guess, so the page is read by its balloons instead: stops around groups
+ *    of balloons in reading order, never cutting one off (or whole, with too
+ *    few). Marked uncertain (fix by hand).
  * 7. Each panel's view: its border box grown to take in the balloons and
  *    captions that belong to it but cross its border or float beside it.
  * 8. Two-page spreads are split at the middle first, left page read first.
@@ -37,8 +39,10 @@ export interface Detection {
   wholePage: boolean
   /** 0–1: how much the result looks like a panel layout. */
   confidence: number
-  /** Panels were there but couldn't be found reliably (shown whole; worth fixing by hand). */
+  /** Panels were there but couldn't be found reliably (worth fixing by hand). */
   uncertain: boolean
+  /** No clear gutters: `panels` are stops around groups of balloons, not panels. */
+  byBalloons: boolean
   /** Why it decided what it did, for the debug view. */
   reason: string
   /** Sampled paper colour. */
@@ -57,7 +61,7 @@ export interface Detection {
   debug?: { width: number, height: number, paper: Uint8Array, gutter: Uint8Array, leaky: Uint8Array }
 }
 
-export const DETECTOR_VERSION = 'gutter-cut-2'
+export const DETECTOR_VERSION = 'gutter-cut-3'
 
 /** Bridges narrower than 2x this fraction of the page's long side are cut (balloons across gutters). */
 const BRIDGE = 0.012
@@ -815,7 +819,107 @@ function innerGutterShare(gutter: Uint8Array, w: number, h: number, area: Rect):
  * nearest panel, the one below it on a tie (captions sit above their panel).
  * Nothing reaches more than 12% of the page beyond the border.
  */
-function panelViews(mask: Uint8Array, gutter: Uint8Array, w: number, h: number, boxes: Rect[]): Rect[] {
+/**
+ * Balloons and caption boxes: paper enclosed by an outline, which the flood
+ * from the margin never reaches. Returned with `pad` added for the outline,
+ * plus the label image so callers can count pixels.
+ */
+function findBalloons(mask: Uint8Array, gutter: Uint8Array, w: number, h: number): { labels: Int32Array, list: Region[], padded: Rect[] } {
+  const notHole = new Uint8Array(w * h)
+  for (let i = 0; i < w * h; i++) notHole[i] = mask[i] && !gutter[i] ? 0 : 1
+  const { labels, list: holes } = regions(notHole, w, h)
+  const pageArea = w * h
+  const sized = holes.filter(r => r.area >= pageArea * 0.0006 && r.area <= pageArea * 0.06 && r.x0 > 0 && r.y0 > 0 && r.x1 < w - 1 && r.y1 < h - 1)
+  // A balloon holds lettering: small separate ink marks with paper of the
+  // same hole beside them. White areas in the art (sky, a shirt) hold none.
+  const sizedLabels = new Set(sized.map(r => r.label))
+  const letters = new Map<number, number>()
+  const { list: marks } = regions(mask, w, h) // ink components
+  const tall = Math.max(w, h)
+  for (const m of marks) {
+    const mh = m.y1 - m.y0 + 1, mw = m.x1 - m.x0 + 1
+    if (mh < tall * 0.004 || mh > tall * 0.03 || mw > tall * 0.04 || m.area < 4) continue
+    const cy = (m.y0 + m.y1) >> 1
+    const left = m.x0 > 0 ? labels[cy * w + m.x0 - 1]! : 0
+    const right = m.x1 < w - 1 ? labels[cy * w + m.x1 + 1]! : 0
+    const hole = sizedLabels.has(left) ? left : sizedLabels.has(right) ? right : 0
+    if (hole) letters.set(hole, (letters.get(hole) ?? 0) + 1)
+  }
+  const list = sized.filter(r => (letters.get(r.label) ?? 0) >= 4)
+  const pad = Math.max(2, Math.round(Math.max(w, h) * 0.004)) // the outline around the paper
+  const padded = list.map(r => ({ x0: Math.max(0, r.x0 - pad), y0: Math.max(0, r.y0 - pad), x1: Math.min(w - 1, r.x1 + pad), y1: Math.min(h - 1, r.y1 + pad) }))
+  return { labels, list, padded }
+}
+
+const intersects = (a: Rect, b: Rect) => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1
+const contains = (a: Rect, b: Rect) => a.x0 <= b.x0 && a.y0 <= b.y0 && a.x1 >= b.x1 && a.y1 >= b.y1
+const union = (a: Rect, b: Rect): Rect => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) })
+
+/** No view's edge runs through a balloon: a view touching one takes all of it (repeated, since growing can touch another). */
+function wholeBalloons(views: Rect[], balloons: Rect[]): Rect[] {
+  return views.map((v) => {
+    let out = { ...v }
+    for (let pass = 0; pass < 8; pass++) {
+      let grew = false
+      for (const b of balloons) {
+        if (intersects(out, b) && !contains(out, b)) { out = union(out, b); grew = true }
+      }
+      if (!grew) break
+    }
+    return out
+  })
+}
+
+/**
+ * Stops for a page whose panels can't be found (no visible gutters): its
+ * balloons in reading order, grouped while a group still fits a screen-sized
+ * part of the page, each stop widened to show the art around its balloons.
+ */
+function balloonStops(balloons: Rect[], area: Rect, w: number, h: number): Rect[] {
+  const aw = area.x1 - area.x0 + 1, ah = area.y1 - area.y0 + 1
+  const inArea = balloons.filter(b => intersects(b, area))
+  if (!inArea.length) return []
+  const ordered = defaultReadingOrder(inArea.map(r => toBox(r, w, h))).map(b => fromBox(b, w, h))
+  const maxW = aw * 0.6, maxH = ah * 0.4
+  const groups: Rect[] = []
+  for (const b of ordered) {
+    const last = groups.at(-1)
+    const u = last && union(last, b)
+    if (u && u.x1 - u.x0 + 1 <= maxW && u.y1 - u.y0 + 1 <= maxH) groups[groups.length - 1] = u
+    else groups.push({ ...b })
+  }
+  const minW = Math.round(aw * 0.5), minH = Math.round(ah * 0.3)
+  const widen = (lo: number, hi: number, min: number, a0: number, a1: number): [number, number] => {
+    const len = hi - lo + 1
+    if (len >= min) return [lo, hi]
+    let n0 = Math.round((lo + hi) / 2 - min / 2)
+    n0 = Math.max(a0, Math.min(n0, a1 - min + 1))
+    return [n0, Math.min(a1, n0 + min - 1)]
+  }
+  const stops = groups.map((g) => {
+    const [x0, x1] = widen(g.x0, g.x1, minW, area.x0, area.x1)
+    const [y0, y1] = widen(g.y0, g.y1, minH, area.y0, area.y1)
+    const v = { x0, y0, x1, y1 }
+    // Widening for context mustn't cut another stop's balloon: pull the
+    // edge back to leave it out whole (never into this stop's own balloons).
+    for (const b of inArea) {
+      if (!intersects(v, b) || contains(v, b) || contains(g, b)) continue
+      const options: [keyof Rect, number][] = []
+      if (b.x1 < g.x0) options.push(['x0', b.x1 + 1])
+      if (b.x0 > g.x1) options.push(['x1', b.x0 - 1])
+      if (b.y1 < g.y0) options.push(['y0', b.y1 + 1])
+      if (b.y0 > g.y1) options.push(['y1', b.y0 - 1])
+      const lost = ([k, n]: [keyof Rect, number]) => Math.abs(v[k] - n) * (k[0] === 'x' ? v.y1 - v.y0 : v.x1 - v.x0)
+      const best = options.sort((p, q) => lost(p) - lost(q))[0]
+      if (best) v[best[0]] = best[1]
+    }
+    return v
+  })
+  // Whatever still touches a balloon (it couldn't be left out) takes all of it.
+  return wholeBalloons(stops, inArea)
+}
+
+function panelViews(mask: Uint8Array, gutter: Uint8Array, w: number, h: number, boxes: Rect[], found = findBalloons(mask, gutter, w, h)): Rect[] {
   const views = boxes.map(b => ({ ...b }))
   if (!boxes.length) return views
   const grow = (v: Rect, r: Rect) => {
@@ -829,11 +933,7 @@ function panelViews(mask: Uint8Array, gutter: Uint8Array, w: number, h: number, 
   // of it, outline included, however far it pokes out (boxes of slanted
   // panels overlap, so "outside the panel" can be inside a neighbour's box).
   {
-    const notHole = new Uint8Array(w * h)
-    for (let i = 0; i < w * h; i++) notHole[i] = mask[i] && !gutter[i] ? 0 : 1
-    const { labels: hl, list: holes } = regions(notHole, w, h)
-    const pageArea = w * h
-    const balloons = holes.filter(r => r.area >= pageArea * 0.0006 && r.area <= pageArea * 0.06)
+    const { labels: hl, list: balloons } = found
     if (balloons.length) {
       const byLabel = new Map(balloons.map(r => [r.label, r]))
       const share = new Map<number, number[]>()
@@ -849,10 +949,10 @@ function panelViews(mask: Uint8Array, gutter: Uint8Array, w: number, h: number, 
           }
         }
       }
-      const pad = Math.max(2, Math.round(Math.max(w, h) * 0.004)) // the outline around the paper
+      const paddedOf = new Map(balloons.map((r, i) => [r.label, found.padded[i]!]))
       for (const [l, a] of share) {
         const r = byLabel.get(l)!
-        const whole = { x0: Math.max(0, r.x0 - pad), y0: Math.max(0, r.y0 - pad), x1: Math.min(w - 1, r.x1 + pad), y1: Math.min(h - 1, r.y1 + pad) }
+        const whole = paddedOf.get(l)!
         // Every panel holding a real part of it shows all of it: a balloon is
         // never cut off, at the cost of a little extra in a neighbour's view.
         for (let k = 0; k < a.length; k++) if (a[k]! >= 0.1 * r.area && a[k]! < r.area) grow(views[k]!, whole)
@@ -902,7 +1002,8 @@ function panelViews(mask: Uint8Array, gutter: Uint8Array, w: number, h: number, 
       if (y > v.y1) v.y1 = y
     }
   }
-  return views
+  // Last: no view's edge runs through anyone's balloon.
+  return wholeBalloons(views, found.padded)
 }
 
 const fromBox = (b: Box, w: number, h: number): Rect => ({ x0: Math.round(b.x * w), y0: Math.round(b.y * h), x1: Math.round((b.x + b.w) * w) - 1, y1: Math.round((b.y + b.h) * h) - 1 })
@@ -935,6 +1036,8 @@ export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detectio
   // gutters run into the page as a network (2–20% of it). A splash has none,
   // or is line art on open white background that the flood fills.
   let method = 'gutter cuts'
+  const found = findBalloons(mask, gutter, w, h)
+  const stopsPerArea: Rect[][] = []
   const perArea = areas.map((a) => {
     const cuts = detectAreaByCuts(mask, gutter, w, h, a, minArea / areas.length)
     if (cuts.length >= 2) return cuts
@@ -942,13 +1045,14 @@ export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detectio
     const share = innerGutterShare(gutter, w, h, a)
     if (grown.length >= 2 && share >= 0.02 && share <= 0.2) {
       method = 'grown from cores'
+      stopsPerArea.push(balloonStops(found.padded, a, w, h))
       return defaultReadingOrder(grown.map(r => toBox(r, w, h))).map(b => fromBox(b, w, h))
     }
     return cuts
   })
   const candidates = perArea.flat().map(r => toBox(r, w, h))
-  const panels = perArea.flatMap(rs => rs.map(r => toBox(r, w, h)))
-  const views = panelViews(mask, gutter, w, h, perArea.flat()).map(r => toBox(r, w, h))
+  let panels = perArea.flatMap(rs => rs.map(r => toBox(r, w, h)))
+  let views = panelViews(mask, gutter, w, h, perArea.flat(), found).map(r => toBox(r, w, h))
 
   // Confidence: a panel layout covers most of the page with a handful of
   // boxes of sensible size, and the gutters are a real share of the page.
@@ -966,11 +1070,21 @@ export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detectio
   if (largest > 0.85) { confidence = 0; reasons.push('one box covers almost the whole page') }
   if (gutterPx / pageArea < 0.04) { confidence *= 0.5; reasons.push('almost no gutters found') }
   // Panels grown from cores are a guess (curved, interlocking layouts no
-  // straight gutter crosses): show the whole page rather than a wrong panel.
-  // The guess stays in `candidates` for the debug view.
+  // straight gutter crosses), so they aren't shown (they stay in
+  // `candidates` for the debug view). The page is read balloon by balloon
+  // instead, so no dialog is ever cut off; with too few balloons, whole.
+  let stops = 0
   if (method === 'grown from cores' && confidence >= 0.5) {
-    confidence = 0.3
-    reasons.push('curved or interlocking layout: panels uncertain')
+    const all = stopsPerArea.flat()
+    if (all.length >= 2 && all.length <= 14) {
+      stops = all.length
+      panels = all.map(r => toBox(r, w, h))
+      views = panels
+      reasons.push(`no clear gutters: read by its balloons, ${stops} stops`)
+    } else {
+      confidence = 0.3
+      reasons.push('curved or interlocking layout: panels uncertain')
+    }
   }
   const wholePage = confidence < 0.5
   return {
@@ -980,6 +1094,7 @@ export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detectio
     uncertain: method === 'grown from cores',
     confidence: Math.round(confidence * 100) / 100,
     reason: reasons.join('; ') || `${panels.length} panels (${method})`,
+    byBalloons: stops > 0,
     paper: paper.map(Math.round) as [number, number, number],
     spread: fold !== null,
     candidates,

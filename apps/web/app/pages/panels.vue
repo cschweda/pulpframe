@@ -147,6 +147,7 @@ function applyEdit(s: Shown, wholePage: boolean, panels: Box[]) {
     panels: wholePage ? [] : panels,
     views: wholePage ? [] : panels, // drawn by hand around the balloons: shown as drawn
     uncertain: false,
+    byBalloons: false,
     reason: wholePage ? 'you chose the whole page' : `${panels.length} panels, corrected by you`,
   }
 }
@@ -314,7 +315,7 @@ function startEdit() {
   const s = shown.value
   if (!s) return
   // Start from the current panels; on an uncertain page, from the detector's guesses.
-  draft.value = (s.det.panels.length ? s.det.views ?? s.det.panels : s.detected.candidates).map(b => ({ ...b }))
+  draft.value = (s.det.panels.length && !s.det.byBalloons ? s.det.views ?? s.det.panels : s.detected.candidates).map(b => ({ ...b }))
   draftWhole.value = s.edited && s.det.wholePage
   selected.value = -1
   editMsg.value = ''
@@ -542,7 +543,8 @@ async function detectAll() {
           />
         </div>
         <p v-if="shown?.det.uncertain && !shown.edited" class="rounded border border-default p-2 text-sm" data-testid="uncertain">
-          Panels on this page couldn't be found reliably, so it's shown whole.
+          <template v-if="shown.det.byBalloons">This page has no clear gutters, so it's read by its speech balloons: each stop shows whole balloons and the art around them.</template>
+          <template v-else>Panels on this page couldn't be found reliably, so it's shown whole.</template>
           <UButton size="xs" variant="link" class="p-0" @click="mode = 'edit'">Fix panels</UButton> to set them by hand.
         </p>
         <p class="text-sm text-muted">
