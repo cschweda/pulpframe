@@ -9,7 +9,7 @@ import { type Page, test as base } from '@playwright/test'
  * and stands in for the picked folder.
  */
 export async function makeLibrary(page: Page) {
-  if (test.info().project.name !== 'chromium') return makeSessionLibrary(page)
+  if ((test.info().project.use.defaultBrowserType ?? 'chromium') !== 'chromium') return makeSessionLibrary(page)
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory()
     await root.removeEntry('app-e2e-library', { recursive: true }).catch(() => {})

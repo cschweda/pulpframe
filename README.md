@@ -46,6 +46,7 @@ python3 -I scripts/build-collection-fixture.py  # a ZIP of comics for the collec
 pnpm dev                               # http://localhost:3000
 pnpm test                              # unit tests (Vitest)
 pnpm test:e2e                          # browser tests (Playwright: Chromium, plus the app in Firefox and WebKit)
+pnpm test:pwa                          # offline tests against the production build
 ```
 
 Your own copyrighted test comics go in `local-comics/`, which git ignores.

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- PulpFrame: a comic page of four panels, one framed (as in frame view). -->
+  <rect width="512" height="512" rx="96" fill="#2b1d17"/>
+  <rect x="112" y="72" width="288" height="368" rx="10" fill="#f1e4c8"/>
+  <rect x="134" y="94" width="244" height="120" fill="#8a3b24"/>
+  <rect x="134" y="228" width="110" height="190" fill="#3c6e7a"/>
+  <rect x="258" y="228" width="120" height="190" fill="#1f3550"/>
+  <circle cx="318" cy="290" r="26" fill="#f1e4c8"/>
+  <rect x="246" y="216" width="144" height="214" fill="none" stroke="#f5b928" stroke-width="16" rx="4"/>
+</svg>

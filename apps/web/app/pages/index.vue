@@ -37,7 +37,7 @@ async function tryDemo() {
     const ref = await cat.addDemo()
     await navigateTo(`/libraries/${ref.id}`)
   } catch (e) {
-    demoError.value = `The demo library isn't available right now (${(e as Error).message}).`
+    demoError.value = navigator.onLine ? `The demo library isn't available right now (${(e as Error).message}).` : 'The demo library needs a network connection. Your own libraries work offline.'
   } finally {
     addingDemo.value = false
   }

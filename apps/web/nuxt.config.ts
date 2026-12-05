@@ -20,6 +20,7 @@ export default defineNuxtConfig({
   ssr: false,
   modules: [
     '@nuxt/ui',
+    '@vite-pwa/nuxt',
     // Nuxt UI puts reka-ui in build.transpile, and Nuxt turns every transpiled
     // package into optimizeDeps.exclude, which beats vite.optimizeDeps.include
     // below. Transpiling only matters for server rendering (this app is ssr: false).
@@ -37,7 +38,46 @@ export default defineNuxtConfig({
     head: {
       htmlAttrs: { lang: 'en' },
       title: 'PulpFrame',
+      link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/icon.svg' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+      ],
+      meta: [{ name: 'theme-color', content: '#2b1d17' }],
     },
+  },
+  // Offline (Phase 3): a service worker keeps the built app, so PulpFrame opens
+  // with no network. Comics are read from the reader's own disk and never cached
+  // here; the demo library (/demo/) is left to the network.
+  pwa: {
+    registerType: 'prompt',
+    // SQLite, libarchive and pdf.js's worker are bigger than the 2 MB default.
+    maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+    manifest: {
+      name: 'PulpFrame',
+      short_name: 'PulpFrame',
+      description: 'Read your comics frame by frame. Your files never leave your computer.',
+      theme_color: '#2b1d17',
+      background_color: '#2b1d17',
+      display: 'standalone',
+      start_url: '/',
+      icons: [
+        { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+        { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+        { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    },
+    generateSW: {
+      globPatterns: ['**/*.{js,mjs,css,html,wasm,svg,png}'],
+      // Test pages' files, the demo, and pdf.js's decoders and fonts (cached when first used, below).
+      globIgnores: ['demo/**', 'color-test/**', 'panel-test/**', 'panel-labels/**', 'pdfjs/**'],
+      navigateFallbackDenylist: [/^\/demo\//, /^\/pdfjs\//, /^\/color-test\//, /^\/panel-(test|labels)\//],
+      runtimeCaching: [
+        { urlPattern: /\/pdfjs\//, handler: 'CacheFirst', options: { cacheName: 'pdfjs', expiration: { maxEntries: 400 } } },
+      ],
+      cleanupOutdatedCaches: true,
+    },
+    client: { installPrompt: true },
+    devOptions: { enabled: false },
   },
   nitro: {
     publicAssets: [

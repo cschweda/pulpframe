@@ -40,6 +40,14 @@ const limit = computed({
 // --- Storage ---
 const cache = ref<CacheInfo | null>(null)
 const usage = ref<{ used: number, quota: number } | null>(null)
+const pwa = useNuxtApp().$pwa
+/** Whether a service worker holds the app (it serves this page). */
+const offline = ref(false)
+onMounted(async () => {
+  if (!('serviceWorker' in navigator)) return
+  offline.value = !!navigator.serviceWorker.controller
+  if (!offline.value) offline.value = !!await Promise.race([navigator.serviceWorker.ready.then(r => r.active), new Promise(r => setTimeout(r, 3000))])
+})
 const persisted = ref<boolean | null>(null)
 const message = ref('')
 
@@ -198,6 +206,17 @@ async function restore() {
             <template v-else>Ask the browser not to delete PulpFrame’s data when space runs low.</template>
           </p>
         </div>
+      </section>
+
+      <section aria-labelledby="offline-heading" class="space-y-4">
+        <h2 id="offline-heading" class="text-lg font-semibold">Offline</h2>
+        <p class="text-sm text-muted" data-testid="offline-state">
+          <template v-if="offline">PulpFrame works without a network connection in this browser. Your comics are read from your own disk; the demo library needs the network.</template>
+          <template v-else>PulpFrame keeps a copy of itself in this browser after the first visit, so it opens without a network connection.</template>
+        </p>
+        <UButton v-if="pwa?.showInstallPrompt && !pwa?.isPWAInstalled" icon="i-lucide-download" data-testid="install" @click="pwa.install()">
+          Install PulpFrame as an app
+        </UButton>
       </section>
 
       <section aria-labelledby="maps-heading" class="space-y-4">
