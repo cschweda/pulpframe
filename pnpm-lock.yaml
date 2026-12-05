@@ -206,6 +206,9 @@ importers:
       '@pulpframe/archive':
         specifier: workspace:*
         version: link:../../packages/archive
+      '@pulpframe/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@pulpframe/panels':
         specifier: workspace:*
         version: link:../../packages/panels

@@ -72,6 +72,24 @@ CREATE TABLE settings (
 ) STRICT;
 `,
   },
+  {
+    version: 2,
+    name: 'fingerprint re-linking (design.md §5)',
+    sql: `
+-- The page list's key (count + names), compared when a known path gets a new fingerprint.
+ALTER TABLE issue ADD COLUMN pages_key TEXT;
+
+-- Old fingerprint -> the one its data moved to, so a stale copy of the file
+-- (another computer, a backup) still finds its progress.
+CREATE TABLE fingerprint_alias (
+  old_fingerprint  TEXT PRIMARY KEY,
+  fingerprint      TEXT NOT NULL,
+  reason           TEXT NOT NULL CHECK (reason IN ('retagged')),
+  linked_at        TEXT NOT NULL
+) STRICT;
+CREATE INDEX fingerprint_alias_target ON fingerprint_alias(fingerprint);
+`,
+  },
 ]
 
 /** The minimal database surface migrations need (sqlite-wasm's oo1 DB fits). */

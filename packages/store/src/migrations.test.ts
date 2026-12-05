@@ -16,10 +16,10 @@ const fresh = async () => {
 describe('schema migrations', () => {
   it('creates the design.md §5 tables once', async () => {
     const db = await fresh()
-    expect(migrate(db)).toEqual([1])
-    expect(db.selectValue('PRAGMA user_version')).toBe(1)
+    expect(migrate(db)).toEqual([1, 2])
+    expect(db.selectValue('PRAGMA user_version')).toBe(2)
     const tables = db.selectValues(`SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name`)
-    expect(tables).toEqual(['issue', 'library', 'panel_map', 'progress', 'settings'])
+    expect(tables).toEqual(['fingerprint_alias', 'issue', 'library', 'panel_map', 'progress', 'settings'])
     expect(migrate(db)).toEqual([]) // already up to date
   })
 
@@ -38,9 +38,9 @@ describe('schema migrations', () => {
 
   it('rolls a failed migration back and refuses a newer database', async () => {
     const db = await fresh()
-    const broken = [...MIGRATIONS, { version: 2, name: 'broken', sql: 'CREATE TABLE ok (x); CREATE TABLE nope (' }]
-    expect(() => migrate(db, broken)).toThrow(/Migration 2 \(broken\) failed/)
-    expect(db.selectValue('PRAGMA user_version')).toBe(1)
+    const broken = [...MIGRATIONS, { version: 3, name: 'broken', sql: 'CREATE TABLE ok (x); CREATE TABLE nope (' }]
+    expect(() => migrate(db, broken)).toThrow(/Migration 3 \(broken\) failed/)
+    expect(db.selectValue('PRAGMA user_version')).toBe(2)
     expect(db.selectValue(`SELECT count(*) FROM sqlite_schema WHERE name = 'ok'`)).toBe(0)
     db.exec('PRAGMA user_version = 9')
     expect(() => migrate(db)).toThrow(/newer PulpFrame/)

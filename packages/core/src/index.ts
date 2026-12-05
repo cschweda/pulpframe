@@ -1,2 +1,3 @@
 /** Natural sort ("page 2" before "page 10"), the order used for pages and files everywhere. */
 export const naturalCompare = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }).compare
+export * from './fingerprint'

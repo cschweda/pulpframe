@@ -13,7 +13,7 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 | 3 PDF pages | Done | Go |
 | 6 Full-color display | Done (wide gamut needs a look on a real P3 screen) | Go |
 | 4 Local database | Done | Go |
-| 5 Fingerprinting | — | — |
+| 5 Fingerprinting | Done | Go |
 | 7b–d Detector + scoring | — | — |
 
 ---
@@ -117,6 +117,16 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 
 **Recommendation for §14 decision 3: `opfs-sahpool`.** It works with no special headers, opens in under 30 ms and is fast enough that the worker round trip, not SQLite, is the cost. The `opfs` VFS would allow several tabs at once, but needs `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy` on every response (a hosting constraint, and COEP blocks any future cross-origin image or script without CORP headers) and an extra proxy worker. The lock makes one owner tab painless. `opfs` was not benchmarked here.
 
+## 5: Fingerprinting — Go
+
+- **Fingerprint** (`packages/core/src/fingerprint.ts`): `fp1-<size>-<128-bit hex>`, a SHA-256 (Web Crypto) of the size plus the first and last 64 KB; files of 128 KB or less are hashed whole. It depends only on the bytes, so it's the same after a rename or a move. Tested: a change in either end or in size changes it; a change in the middle doesn't (by design, it reads 128 KB, not the file).
+- **Speed:** the author's 29 comics (1.27 GB, CBZ/CBR/PDF) fingerprinted in 35 ms in all, about 1 ms each, all 29 distinct. Read from picked files on a local disk; through a connected folder and a slower disk it will be more, but a 10,000-issue scan should add seconds, not minutes, and only for new or changed files (size + mtime unchanged means skip).
+- **Tagging, simulated** (`addComicInfo`, `packages/archive/src/retag.ts`): copy every entry as-is, drop any old `ComicInfo.xml`, add the new one at the end and write a new central directory, which is what ComicTagger does. The first 64 KB stay byte-for-byte the same; the last 64 KB change, so the fingerprint changes. The page list doesn't. Checked on a synthetic CBZ and on each of the author's 4 CBZs: fingerprint changed, pages identical, re-linked.
+- **The §5 fallback** (`matchRescan`): a rescan matches by fingerprint first (same path: unchanged; new path: **moved**), then by path plus a key of the page names and count (**relinked** if they match, **replaced** if not), else added; leftovers are removed. Two copies of one comic: one keeps the record, the other is new.
+- **In the database** (migration 2): `issue.pages_key` and a `fingerprint_alias` table. `relinkFingerprint` moves progress and panel maps to the new fingerprint in one transaction (if both have data, the newer progress wins and an edited panel map beats a detected one), records the alias, and repoints older aliases so a lookup is never more than one hop. Tagged twice, and tagged then untagged, both tested.
+- **Demo** (`/fingerprint`): a tiny library in OPFS with progress at page 3, then rename and move (same fingerprint, progress found), tag (new fingerprint, re-linked, progress found), replace with a different comic at the same path (not re-linked, no progress). Runs on the colour test CBZ or a CBZ you pick. Tested in the dev server and the static build.
+- **Not covered:** a file that is moved *and* tagged between two scans matches neither rule and shows up as removed plus added, so its progress is orphaned. The page-names key could match it among the removed files when exactly one candidate has the same pages; left out of the spike as too eager (two copies of a comic share pages), worth deciding in Phase 1. Tagged CBRs and CB7s weren't simulated (ComicTagger writes CBZ; it can convert a CBR to CBZ, which also changes the path's extension and so looks like a move plus a change: same gap).
+
 ## Extra: ZIPs of comics ("collections")
 
 Asked for during the spike: point the reader at a ZIP that holds comics, browse its folders and open the one you want.
@@ -149,3 +159,6 @@ Asked for during the spike: point the reader at a ZIP that holds comics, browse 
 17. **§11 Store:** add an optional `execMany(sql, rows)` for scans, and `importBackup(blob)` next to `exportBackup()` (§12 promises export *and* import).
 18. **§12 persistent storage:** ask with `navigator.storage.persist()` at a meaningful moment (after the first library is added), show the answer in settings, and lean on export/import, since Chrome may say no without asking the user.
 19. **App-wide:** Nuxt UI's default colour shades fail WCAG AA contrast on solid and soft buttons; the spike sets primary/success/warning/error to shade 800 in light mode and 300 in dark (`main.css`), and every page now passes axe AA.
+20. **§5 fingerprint:** keep it as written (size + first/last 64 KB, SHA-256), and say what the string looks like (`fp1-<size>-<hash>`) so a future version can change the scheme. Fingerprint only new or changed files (size + mtime) on rescan.
+21. **§5 schema:** add `issue.pages_key` (page count + names) and a `fingerprint_alias (old_fingerprint, fingerprint, reason, linked_at)` table; resolve a fingerprint through the alias whenever progress or panel maps are looked up, so an untagged copy elsewhere (another machine, sync) still finds its data.
+22. **§5 fallback:** specify the order (fingerprint, then path + pages, else new) and the conflict rules (newer progress wins, edited beats detected). Decide whether a file moved and tagged in one go, or converted CBR→CBZ by a tagger, should be matched by pages alone when there's exactly one candidate; the spike doesn't.

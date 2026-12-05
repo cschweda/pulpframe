@@ -3,3 +3,4 @@ export { MIGRATIONS, migrate, type Migration, type MigratableDb } from './migrat
 export { OpfsStore } from './opfs-store'
 export type { OpenInfo } from './opfs-worker'
 export { TabLock, type Ownership, type TabLockEvents } from './tab-lock'
+export { relinkFingerprint, resolveFingerprint } from './catalog'

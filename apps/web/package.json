@@ -15,6 +15,7 @@
   "dependencies": {
     "@nuxt/ui": "^4.13.1",
     "@pulpframe/archive": "workspace:*",
+    "@pulpframe/core": "workspace:*",
     "@pulpframe/panels": "workspace:*",
     "@pulpframe/sources": "workspace:*",
     "@pulpframe/store": "workspace:*",
