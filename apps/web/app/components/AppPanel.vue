@@ -61,6 +61,7 @@ const scanPercent = computed(() => {
         </p>
         <UButton v-for="l in toPick" :key="l.ref.id" @click="cat.pickAgain(l.ref)">Pick “{{ l.ref.name }}” again</UButton>
       </div>
+      <AppUpdate />
       <div v-if="cat.scanning.value" class="border-b border-default px-4 py-2" data-testid="scan-status">
         <p class="text-sm">{{ scanText }}</p>
         <UProgress class="mt-1" size="sm" :model-value="scanPercent" :max="100" :aria-label="scanText" />

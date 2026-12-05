@@ -60,6 +60,13 @@ test('frame view: panel by panel, whole page first, double-click, resume', async
   await page.getByTestId('cover-card').filter({ hasText: 'Pepper and Carrot' }).click()
   await expect(position).toHaveText(/Page 3 of/, { timeout: 30_000 })
   await expect(panelPos).toHaveText('Panel 2 of 3', { timeout: 30_000 })
+
+  // Zoom buttons (no keyboard or wheel needed), and back to the panel.
+  const zoom = page.getByRole('group', { name: 'Zoom' })
+  await zoom.getByRole('button', { name: 'Zoom in (+)' }).click()
+  await zoom.getByRole('button', { name: 'Back to the panel (0)' }).click()
+  await expect(zoom.getByRole('button', { name: 'Back to the panel (0)' })).toHaveCount(0)
+  await expect(panelPos).toHaveText('Panel 2 of 3')
 })
 
 test('fix panels in the reader: remove one, save, revert', async ({ page }) => {
@@ -85,6 +92,16 @@ test('fix panels in the reader: remove one, save, revert', async ({ page }) => {
   await page.keyboard.press('e')
   const editor = page.getByRole('region', { name: 'Fix panels' })
   await expect(editor.getByTestId('edit-box')).toHaveCount(3)
+  // Dragging has a click alternative (WCAG 2.5.7): buttons move and size the picked panel.
+  await editor.getByRole('button', { name: 'Panel 1', exact: true }).click()
+  const box1 = editor.getByTestId('edit-box').first()
+  const before = await box1.boundingBox()
+  await editor.getByRole('group', { name: 'Move or size panel 1' }).getByRole('button', { name: 'Narrower' }).click()
+  await editor.getByRole('group', { name: 'Move or size panel 1' }).getByRole('button', { name: 'Move right' }).click()
+  const after = await box1.boundingBox()
+  expect(after!.width).toBeLessThan(before!.width)
+  expect(after!.x).toBeGreaterThan(before!.x)
+
   // From the keyboard: pick panel 3, Delete, Save.
   await editor.getByRole('button', { name: 'Panel 3', exact: true }).click()
   await page.keyboard.press('Delete')

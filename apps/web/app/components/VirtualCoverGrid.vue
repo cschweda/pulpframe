@@ -22,7 +22,7 @@ const cols = computed(() => Math.max(1, Math.floor((width.value + GAP_X) / (MIN_
 const cardW = computed(() => (width.value - GAP_X * (cols.value - 1)) / cols.value)
 const rowH = computed(() => Math.round((cardW.value - 12) * 1.5 + 12 + TEXT + GAP_Y))
 
-interface Row { kind: 'heading' | 'cards', top: number, height: number, title?: string, items?: { issue: IssueCard, index: number }[], key: string }
+interface Row { kind: 'heading' | 'cards', n: number, top: number, height: number, title?: string, items?: { issue: IssueCard, index: number }[], key: string }
 
 /** Rows of the whole grid, with their positions; `index` is the cover's place across all sections. */
 const layout = computed(() => {
@@ -31,12 +31,12 @@ const layout = computed(() => {
   let index = 0
   for (const s of props.sections) {
     if (s.title !== null) {
-      rows.push({ kind: 'heading', top, height: HEADING, title: s.title, key: `h:${s.key}` })
+      rows.push({ kind: 'heading', n: rows.length + 1, top, height: HEADING, title: s.title, key: `h:${s.key}` })
       top += HEADING
     }
     for (let i = 0; i < s.items.length; i += cols.value) {
       const items = s.items.slice(i, i + cols.value).map(issue => ({ issue, index: index++ }))
-      rows.push({ kind: 'cards', top, height: rowH.value, items, key: `r:${s.key}:${i}` })
+      rows.push({ kind: 'cards', n: rows.length + 1, top, height: rowH.value, items, key: `r:${s.key}:${i}` })
       top += rowH.value
     }
   }
@@ -147,16 +147,19 @@ defineExpose({ count: computed(() => flat.value.length) })
 
 <template>
   <div
-    ref="root" role="grid" :aria-label="label" :aria-rowcount="layout.rows.filter(r => r.kind === 'cards').length"
+    ref="root" role="grid" :aria-label="label" :aria-rowcount="layout.rows.length"
     class="relative" :style="{ height: `${layout.height}px` }" data-testid="cover-grid"
     @keydown="onKey" @focusin="onFocusIn"
   >
     <template v-for="row in visible" :key="row.key">
-      <h2 v-if="row.kind === 'heading'" class="absolute inset-x-0 flex items-end pb-2 text-lg font-semibold" :style="{ top: `${row.top}px`, height: `${row.height}px` }" data-testid="section-heading">
-        {{ row.title }}
-      </h2>
+      <!-- A section heading is a row of its own: a grid may only hold rows (WCAG 1.3.1). -->
+      <div v-if="row.kind === 'heading'" role="row" :aria-rowindex="row.n" class="absolute inset-x-0 flex items-end pb-2" :style="{ top: `${row.top}px`, height: `${row.height}px` }">
+        <h2 role="rowheader" class="text-lg font-semibold" data-testid="section-heading">
+          {{ row.title }}
+        </h2>
+      </div>
       <div
-        v-else role="row" class="absolute inset-x-0 grid" :style="{ top: `${row.top}px`, height: `${row.height - GAP_Y}px`, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, columnGap: `${GAP_X}px` }"
+        v-else role="row" :aria-rowindex="row.n" class="absolute inset-x-0 grid" :style="{ top: `${row.top}px`, height: `${row.height - GAP_Y}px`, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, columnGap: `${GAP_X}px` }"
       >
         <div v-for="c in row.items" :key="c.issue.id" role="gridcell" :data-index="c.index">
           <CoverCard :issue="c.issue" :tabindex="c.index === active ? 0 : -1" />

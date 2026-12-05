@@ -4,6 +4,5 @@
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
-    <AppUpdate />
   </UApp>
 </template>

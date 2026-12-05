@@ -35,7 +35,7 @@ const percent = computed(() => {
   >
     <div class="relative aspect-[2/3] overflow-hidden rounded bg-elevated shadow-sm">
       <img v-if="img" :src="img" alt="" class="size-full object-cover" draggable="false">
-      <div v-else class="grid size-full place-items-center p-2 text-center text-xs text-muted" aria-hidden="true">{{ issue.format.toUpperCase() }}</div>
+      <div v-else class="grid size-full place-items-center p-2 text-center text-xs text-toned" aria-hidden="true">{{ issue.format.toUpperCase() }}</div>
       <div v-if="percent" class="absolute inset-x-0 bottom-0 h-1 bg-black/40" aria-hidden="true">
         <div class="h-full bg-primary" :style="{ width: `${percent}%` }" />
       </div>

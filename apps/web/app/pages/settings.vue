@@ -31,6 +31,7 @@ const wideAlone = computed({ get: () => settings.reader.value.wideAlone, set: v 
 const background = computed({ get: () => settings.reader.value.background, set: v => void settings.setReader({ background: v }) })
 const framed = computed({ get: () => settings.reader.value.view === 'panels', set: v => void settings.setReader({ view: v ? 'panels' : 'page' }) })
 const matte = computed({ get: () => settings.reader.value.matte, set: v => void settings.setReader({ matte: v }) })
+const letterKeys = computed({ get: () => settings.reader.value.letterKeys, set: v => void settings.setReader({ letterKeys: v }) })
 const wholeFirst = computed({ get: () => settings.reader.value.wholeFirst, set: v => void settings.setReader({ wholeFirst: v }) })
 const limit = computed({
   get: () => settings.storage.value.cacheLimitGb,
@@ -176,6 +177,10 @@ async function restore() {
         <UFormField label="Background">
           <USelect v-model="background" :items="bgItems" value-key="value" class="w-48" />
         </UFormField>
+        <USwitch
+          v-model="letterKeys" label="Single-key shortcuts" data-testid="set-letter-keys"
+          description="V for frame view, E to fix panels, F for full screen, + and − to zoom. Turn off if you use speech input. The arrow keys, Page Up and Down, Space and Escape always work."
+        />
       </section>
 
       <section aria-labelledby="frames-heading" class="space-y-4">

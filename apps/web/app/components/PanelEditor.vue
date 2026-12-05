@@ -117,6 +117,28 @@ function addBox() {
   selected.value = draft.value.length - 1
   message.value = `Panel ${draft.value.length} added in the middle of the page. Move it with the arrow keys, size it with Alt and the arrows.`
 }
+/** Move a box, or with `resize` change its size, by a fraction of the page. */
+function nudge(i: number, dx: number, dy: number, resize = false) {
+  const b = draft.value[i]
+  if (!b) return
+  draft.value[i] = normalizeBox(resize
+    ? { ...b, w: Math.max(MIN_BOX, Math.min(b.w + dx, 1 - b.x)), h: Math.max(MIN_BOX, Math.min(b.h + dy, 1 - b.y)) }
+    : { ...b, x: clamp01(Math.min(b.x + dx, 1 - b.w)), y: clamp01(Math.min(b.y + dy, 1 - b.h)) })
+}
+/** The click alternative to dragging (WCAG 2.5.7): buttons for the picked panel. */
+const STEP = 0.02
+const moves = [
+  { label: 'left', icon: 'i-lucide-arrow-left', d: [-STEP, 0] },
+  { label: 'up', icon: 'i-lucide-arrow-up', d: [0, -STEP] },
+  { label: 'down', icon: 'i-lucide-arrow-down', d: [0, STEP] },
+  { label: 'right', icon: 'i-lucide-arrow-right', d: [STEP, 0] },
+] as const
+const sizes = [
+  { label: 'Narrower', icon: 'i-lucide-chevrons-right-left', d: [-STEP, 0] },
+  { label: 'Wider', icon: 'i-lucide-chevrons-left-right', d: [STEP, 0] },
+  { label: 'Shorter', icon: 'i-lucide-chevrons-down-up', d: [0, -STEP] },
+  { label: 'Taller', icon: 'i-lucide-chevrons-up-down', d: [0, STEP] },
+] as const
 function onKey(e: KeyboardEvent) {
   e.stopPropagation() // the reader's own keys don't apply while editing
   if (e.key === 'Escape') { e.preventDefault(); emit('close'); return }
@@ -126,10 +148,7 @@ function onKey(e: KeyboardEvent) {
   const d = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, number[]>)[e.key]
   if (d) {
     e.preventDefault()
-    const b = draft.value[i]!
-    draft.value[i] = normalizeBox(e.altKey
-      ? { ...b, w: Math.max(MIN_BOX, b.w + d[0]!), h: Math.max(MIN_BOX, b.h + d[1]!) }
-      : { ...b, x: clamp01(Math.min(b.x + d[0]!, 1 - b.w)), y: clamp01(Math.min(b.y + d[1]!, 1 - b.h)) })
+    nudge(i, d[0]!, d[1]!, e.altKey)
   }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(i) }
 }
@@ -190,7 +209,7 @@ onMounted(() => document.getElementById('panel-editor')?.focus())
             :style="pct(b)" data-testid="edit-box"
           >
             <span class="absolute top-1 left-1 bg-green-800 px-1.5 text-sm font-bold text-white">{{ i + 1 }}</span>
-            <button type="button" class="absolute top-1 right-1 rounded bg-black/80 px-1.5 text-sm text-white" :aria-label="`Remove panel ${i + 1}`" @click.stop="remove(i)">×</button>
+            <button type="button" class="absolute top-1 right-1 grid size-6 place-items-center rounded bg-black/80 text-sm text-white" :aria-label="`Remove panel ${i + 1}`" @click.stop="remove(i)">×</button>
             <span
               v-for="c in ['tl', 'tr', 'bl', 'br']" :key="c" :data-corner="c" class="absolute size-3 bg-amber-400"
               :class="{ '-top-2 -left-2 cursor-nwse-resize': c === 'tl', '-top-2 -right-2 cursor-nesw-resize': c === 'tr', '-bottom-2 -left-2 cursor-nesw-resize': c === 'bl', '-right-2 -bottom-2 cursor-nwse-resize': c === 'br' }"
@@ -221,7 +240,12 @@ onMounted(() => document.getElementById('panel-editor')?.focus())
           </li>
         </ol>
         <p v-if="!draft.length" class="text-white/75">No panels yet.</p>
-        <p class="mt-1 text-xs text-white/75">With a panel picked: arrows move it (Shift: further), Alt+arrows resize it, Delete removes it.</p>
+        <div v-if="selected >= 0 && draft[selected]" role="group" :aria-label="`Move or size panel ${selected + 1}`" class="mt-2 flex flex-wrap items-center gap-1" data-testid="nudge">
+          <span class="mr-1 text-xs text-white/75">Panel {{ selected + 1 }}:</span>
+          <UButton v-for="m in moves" :key="m.label" size="xs" color="neutral" variant="soft" :icon="m.icon" :aria-label="`Move ${m.label}`" @click="nudge(selected, m.d[0], m.d[1])" />
+          <UButton v-for="z in sizes" :key="z.label" size="xs" color="neutral" variant="soft" :icon="z.icon" :aria-label="z.label" @click="nudge(selected, z.d[0], z.d[1], true)" />
+        </div>
+        <p class="mt-1 text-xs text-white/75">With a panel picked: arrows move it (Shift: further), Alt+arrows resize it, Delete removes it. The buttons above do the same.</p>
         <div class="mt-2 flex flex-wrap gap-2">
           <UButton size="sm" color="neutral" variant="soft" icon="i-lucide-plus" @click="addBox">Add a panel</UButton>
           <UButton size="sm" color="neutral" variant="soft" :disabled="draft.length < 2" @click="sort">Sort into reading order</UButton>

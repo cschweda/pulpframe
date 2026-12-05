@@ -17,11 +17,17 @@ test('settings: reading defaults, cache, backup round trip', async ({ page }) =>
   // A reading default set here is what the reader opens with.
   await page.getByRole('link', { name: 'Settings' }).click()
   await page.getByRole('switch', { name: 'Two pages side by side' }).click()
+  // Single-key shortcuts off (WCAG 2.1.4): letters do nothing in the reader, arrows still turn.
+  await page.getByRole('switch', { name: 'Single-key shortcuts' }).click()
   await expect(page.getByTestId('cache-info')).toContainText(/comics?/)
   await gotoApp(page, libraryUrl)
   await page.getByTestId('cover-card').filter({ hasText: 'Conan the Barbarian #1' }).click()
   const position = page.getByTestId('position')
   await expect(position).toHaveText('Page 1 of 11', { timeout: 20_000 })
+  await page.keyboard.press('v')
+  await page.keyboard.press('l')
+  await expect(page.getByTestId('panel-position')).toHaveCount(0)
+  await expect(position).toHaveText('Page 1 of 11')
   await page.keyboard.press('ArrowRight')
   await expect(position).toHaveText('Pages 2–3 of 11')
   await page.waitForTimeout(600)

@@ -341,6 +341,8 @@ function onKey(e: KeyboardEvent) {
   if (editing.value && e.key === 'Escape') { e.preventDefault(); closeEditor(); return }
   if (state.value !== 'ready' || editing.value || pagesOpen.value || e.altKey || e.ctrlKey || e.metaKey) return
   if ((e.target as HTMLElement).closest('input, select, textarea, [role="slider"], [role="listbox"]')) return
+  // Letter, number and symbol keys only when the reader wants them (WCAG 2.1.4).
+  if (e.key.length === 1 && e.key !== ' ' && !settings.reader.value.letterKeys) return
   const scrolls = settings.reader.value.fit === 'width' || settings.reader.value.fit === 'actual'
   switch (e.key) {
     case 'ArrowRight': case 'PageDown': case 'l': e.preventDefault(); void next(); break
@@ -604,6 +606,12 @@ function pick(i: number) {
       <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" class="text-white" aria-label="Previous page" :disabled="at === 0" @click="prev" />
       <USlider v-model="slider" :min="1" :max="Math.max(1, n)" class="flex-1" aria-label="Page" />
       <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" class="text-white" aria-label="Next page" :disabled="atEnd" @click="next" />
+      <!-- Zoom without the keyboard or a wheel (WCAG 2.5.7): double-click a panel to go to it. -->
+      <div v-if="framed && panelStage" class="flex items-center" role="group" aria-label="Zoom">
+        <UButton icon="i-lucide-zoom-out" color="neutral" variant="ghost" class="text-white" aria-label="Zoom out (−)" @click="panelStage.zoomOut()" />
+        <UButton icon="i-lucide-zoom-in" color="neutral" variant="ghost" class="text-white" aria-label="Zoom in (+)" @click="panelStage.zoomIn()" />
+        <UButton v-if="panelStage.moved" icon="i-lucide-scan" color="neutral" variant="ghost" class="text-white" aria-label="Back to the panel (0)" @click="panelStage.reset()" />
+      </div>
       <span v-if="frameNote" class="hidden text-xs text-white/70 md:inline" data-testid="frame-note">{{ frameNote }}</span>
       <span v-if="panelPosition" class="text-right text-sm tabular-nums" data-testid="panel-position">{{ panelPosition }}</span>
       <span class="w-36 text-right text-sm tabular-nums" data-testid="position">{{ position }}</span>
