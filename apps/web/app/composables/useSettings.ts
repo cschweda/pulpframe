@@ -10,9 +10,15 @@ export interface ReaderSettings {
   wideAlone: boolean
   /** The page background. */
   background: 'dark' | 'black' | 'light'
+  /** Whole pages, or frame by frame (design.md §7.2). */
+  view: 'page' | 'panels'
+  /** Frame view: what covers the page around the current panel. */
+  matte: 'black' | 'white' | 'blur'
+  /** Frame view: show each new page whole before its first panel. */
+  wholeFirst: boolean
 }
 
-export const DEFAULT_READER: ReaderSettings = { fit: 'page', spread: 'single', wideAlone: true, background: 'dark' }
+export const DEFAULT_READER: ReaderSettings = { fit: 'page', spread: 'single', wideAlone: true, background: 'dark', view: 'page', matte: 'black', wholeFirst: true }
 
 export interface StorageSettings {
   /** The extracted-page cache's limit, in GB (design.md §14 #4). */

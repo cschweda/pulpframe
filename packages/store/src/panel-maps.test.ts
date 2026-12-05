@@ -2,7 +2,7 @@
 import sqlite3InitModule, { type Database } from '@sqlite.org/sqlite-wasm'
 import { describe, expect, it } from 'vitest'
 import { migrate } from './migrations'
-import { deletePanelMap, loadPanelMap, savePanelMap } from './panel-maps'
+import { deletePanelMap, exportPanelMaps, importPanelMaps, listPanelMaps, loadPanelMap, savePanelMap } from './panel-maps'
 import type { Store } from './store'
 
 function storeOf(db: Database): Store {
@@ -59,5 +59,44 @@ describe('panel maps', () => {
     expect(await loadPanelMap(s, FP, 4, 'other.jpg')).toBeNull()
     await deletePanelMap(s, FP, 5)
     expect(await loadPanelMap(s, FP, 5, 'p06.jpg')).toBeNull()
+  })
+
+  it('keeps the detector flags, and reads older rows without them', async () => {
+    const s = await fresh()
+    await savePanelMap(s, { fingerprint: FP, pageIndex: 0, pageName: 'a.jpg', wholePage: false, panels: [A], source: 'auto', uncertain: true, byBalloons: true })
+    expect(await loadPanelMap(s, FP, 0, 'a.jpg')).toMatchObject({ uncertain: true, byBalloons: true })
+    await s.exec(`UPDATE panel_map SET panels_json = ? WHERE page_index = 0`, [JSON.stringify({ version: 1, wholePage: false, panels: [A] })])
+    expect(await loadPanelMap(s, FP, 0, 'a.jpg')).toMatchObject({ uncertain: false, byBalloons: false, views: [A] })
+  })
+
+  it('exports maps as JSON and imports them: edits win, existing edits only when asked', async () => {
+    const src = await fresh()
+    await savePanelMap(src, { fingerprint: FP, pageIndex: 0, pageName: 'a.jpg', wholePage: false, panels: [A, B], source: 'edited' })
+    await savePanelMap(src, { fingerprint: FP, pageIndex: 1, pageName: 'b.jpg', wholePage: true, panels: [], source: 'edited' })
+    await savePanelMap(src, { fingerprint: FP, pageIndex: 2, pageName: 'c.jpg', wholePage: false, panels: [A], source: 'auto', detectorVersion: 'v1' })
+    await savePanelMap(src, { fingerprint: 'other', pageIndex: 0, pageName: 'x.jpg', wholePage: false, panels: [B], source: 'edited' })
+    expect(await listPanelMaps(src, FP)).toHaveLength(3)
+    const json = await exportPanelMaps(src, FP)
+    const parsed = JSON.parse(json)
+    expect(parsed).toMatchObject({ format: 'pulpframe-panel-maps', version: 1 })
+    expect(parsed.maps).toHaveLength(3)
+    expect(JSON.parse(await exportPanelMaps(src)).maps).toHaveLength(4)
+
+    const dst = await fresh()
+    // Here already: a detected map for page 0 (an edit replaces it), an edit for page 1 (kept unless asked).
+    await savePanelMap(dst, { fingerprint: FP, pageIndex: 0, pageName: 'a.jpg', wholePage: false, panels: [B], source: 'auto' })
+    await savePanelMap(dst, { fingerprint: FP, pageIndex: 1, pageName: 'b.jpg', wholePage: false, panels: [B], source: 'edited' })
+    expect(await importPanelMaps(dst, json)).toEqual({ added: 1, replaced: 1, kept: 1 })
+    expect((await loadPanelMap(dst, FP, 0, 'a.jpg'))!.panels).toEqual([A, B])
+    expect((await loadPanelMap(dst, FP, 1, 'b.jpg'))!.wholePage).toBe(false)
+    expect((await loadPanelMap(dst, FP, 2, 'c.jpg'))!.source).toBe('auto')
+    expect(await importPanelMaps(dst, json, { replaceEdited: true })).toEqual({ added: 0, replaced: 2, kept: 1 })
+    expect((await loadPanelMap(dst, FP, 1, 'b.jpg'))!.wholePage).toBe(true)
+  })
+
+  it('refuses a file that is not panel maps', async () => {
+    const s = await fresh()
+    await expect(importPanelMaps(s, '{"hello":1}')).rejects.toThrow(/isn't a PulpFrame panel-map file/)
+    await expect(importPanelMaps(s, 'not json')).rejects.toThrow(/isn't a PulpFrame panel-map file/)
   })
 })

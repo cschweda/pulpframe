@@ -1,0 +1,63 @@
+import { existsSync } from 'node:fs'
+import { expect, test } from '@playwright/test'
+import { clearApp, gotoApp } from './app-helpers'
+
+/** Phase 2 frame view in the reader (design.md §7.2), on the demo's Pepper&Carrot (page 3: three panels). */
+test('frame view: panel by panel, whole page first, double-click, resume', async ({ page }) => {
+  test.skip(!existsSync('fixtures/demo/manifest.json'), 'run scripts/build-demo.py first')
+  test.setTimeout(180_000)
+  await page.goto('/spike')
+  await clearApp(page)
+  await gotoApp(page, '/')
+  await page.getByTestId('try-demo').click()
+  await expect(page.getByTestId('library-summary')).toContainText('4 comics', { timeout: 150_000 })
+  await page.getByTestId('cover-card').filter({ hasText: 'Pepper and Carrot' }).click()
+  const position = page.getByTestId('position')
+  const panelPos = page.getByTestId('panel-position')
+  await expect(position).toHaveText(/Page 1 of \d+/, { timeout: 30_000 })
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(position).toHaveText(/Page 3 of/)
+
+  // V switches to frame view on the same page, shown whole first.
+  await page.keyboard.press('v')
+  await expect(page.getByTestId('panel-stage')).toBeVisible()
+  await expect(panelPos).toHaveText('3 panels', { timeout: 30_000 })
+  await page.keyboard.press('ArrowRight')
+  await expect(panelPos).toHaveText('Panel 1 of 3')
+  await expect(page.getByTestId('announce')).toContainText('Panel 1 of 3, page 3')
+  await expect(page.getByTestId('matte')).toHaveCount(1)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(panelPos).toHaveText('Panel 3 of 3')
+  // Past the last panel: the next page, whole.
+  await page.keyboard.press('ArrowRight')
+  await expect(position).toHaveText(/Page 4 of/)
+  // Back from a whole page: the previous page's last panel.
+  await page.keyboard.press('ArrowLeft')
+  await expect(position).toHaveText(/Page 3 of/)
+  await expect(panelPos).toHaveText('Panel 3 of 3')
+
+  // Double-click the top panel goes to it; a single click on the right goes forward.
+  const stage = page.getByTestId('panel-stage')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(panelPos).toHaveText('3 panels')
+  const layer = (await page.getByTestId('page-layer').boundingBox())!
+  await page.mouse.dblclick(layer.x + layer.width / 2, layer.y + layer.height * 0.2)
+  await expect(panelPos).toHaveText('Panel 1 of 3')
+  const box = (await stage.boundingBox())!
+  await stage.click({ position: { x: box.width * 0.8, y: box.height / 2 } })
+  await expect(panelPos).toHaveText('Panel 2 of 3')
+
+  // The blurred matte, and the place is kept: back to the library, open again.
+  await page.getByRole('combobox', { name: 'Matte' }).click()
+  await page.getByRole('option', { name: 'Blurred' }).click()
+  await expect(page.getByTestId('matte')).toHaveCount(4)
+  await page.waitForTimeout(600)
+  await page.keyboard.press('Escape')
+  await page.getByTestId('cover-card').filter({ hasText: 'Pepper and Carrot' }).click()
+  await expect(position).toHaveText(/Page 3 of/, { timeout: 30_000 })
+  await expect(panelPos).toHaveText('Panel 2 of 3', { timeout: 30_000 })
+})

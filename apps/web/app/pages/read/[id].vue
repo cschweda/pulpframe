@@ -7,6 +7,7 @@
  */
 import { orderPages, type PageRef } from '@pulpframe/archive'
 import type { LibraryRef } from '@pulpframe/sources'
+import type { PageMap, PageRefForMap } from '~/composables/usePanelMaps'
 
 definePageMeta({ layout: 'reader' })
 
@@ -15,6 +16,7 @@ interface IssueRow { id: number, library_id: string, rel_path: string, file_name
 const route = useRoute()
 const cat = useCatalog()
 const settings = useSettings()
+const pm = usePanelMaps()
 const issueId = computed(() => Number(route.params.id))
 
 const issue = ref<IssueRow | null>(null)
@@ -39,6 +41,17 @@ const blobs = new Map<number, Promise<Blob | null>>()
 
 const stage = ref<HTMLElement>()
 const pagesOpen = ref(false)
+
+// --- Frame view (design.md §7.2) ---
+const framed = computed(() => settings.reader.value.view === 'panels')
+/** The panel on screen, or -1 for the whole page. */
+const panel = ref(-1)
+/** The current page's panel map (null while it loads, or for a page read whole). */
+const map = shallowRef<PageMap | null>(null)
+/** The current page's own size, for frame view. */
+const frameDims = ref<{ w: number, h: number } | null>(null)
+const panelStage = ref<{ zoomIn(): void, zoomOut(): void, reset(): void, moved: boolean }>()
+const panelCount = computed(() => map.value && !map.value.wholePage ? map.value.panels.length : 0)
 
 // --- Loading ---
 
@@ -72,10 +85,11 @@ async function openComic() {
       comicId = opened.id
       pages.value = opened.pages
     }
-    const saved = i.fingerprint ? await cat.store()!.query<{ page_index: number, finished: number }>(`SELECT page_index, finished FROM progress WHERE fingerprint = ?`, [i.fingerprint]) : []
+    const saved = i.fingerprint ? await cat.store()!.query<{ page_index: number, panel_index: number | null, mode: string, finished: number }>(`SELECT page_index, panel_index, mode, finished FROM progress WHERE fingerprint = ?`, [i.fingerprint]) : []
     const resume = saved[0] && !saved[0].finished ? Math.min(saved[0].page_index, n.value - 1) : 0
+    const resumePanel = saved[0] && !saved[0].finished && saved[0].mode === 'panel' ? saved[0].panel_index ?? -1 : -1
     state.value = 'ready'
-    await goTo(resume, false)
+    await goTo(resume, false, resumePanel)
     cat.announce(`${name.value}, ${n.value} pages.${resume ? ` Resuming at page ${resume + 1}.` : ''}`)
   } catch (e) {
     state.value = 'error'
@@ -136,7 +150,8 @@ const isWide = async (i: number) => { const d = await pageDims(i); return d.w > 
 
 /** The pages to show starting at `i`: in spread mode a pair, except the cover and wide pages. */
 async function spreadAt(i: number): Promise<number[]> {
-  if (settings.reader.value.spread === 'single' || i === 0 || i >= n.value - 1) return [i]
+  // Frame view reads one page at a time.
+  if (framed.value || settings.reader.value.spread === 'single' || i === 0 || i >= n.value - 1) return [i]
   if (settings.reader.value.wideAlone && (await isWide(i) || await isWide(i + 1))) return [i]
   return [i, i + 1]
 }
@@ -144,7 +159,7 @@ async function spreadAt(i: number): Promise<number[]> {
 /** Where the spread before the one at `i` starts. */
 async function prevStart(i: number): Promise<number> {
   if (i <= 0) return 0
-  if (settings.reader.value.spread === 'single') return i - 1
+  if (framed.value || settings.reader.value.spread === 'single') return i - 1
   const j = i - 2
   if (j >= 1) {
     const s = await spreadAt(j)
@@ -154,24 +169,90 @@ async function prevStart(i: number): Promise<number> {
 }
 
 let turn = 0
-async function goTo(i: number, announceIt = true) {
+/** The page a turn in progress is opening: quick presses count from it, not from the page still on screen. */
+let opening: number | null = null
+/**
+ * Show the page (or spread) at `i`. In frame view, `startPanel` is where the
+ * page opens: a panel, -1 for the whole page, 'first' or 'last'.
+ */
+async function goTo(i: number, announceIt = true, startPanel: number | 'first' | 'last' = -1) {
   if (!n.value) return
   const target = Math.max(0, Math.min(n.value - 1, i))
   const mine = ++turn
+  opening = target
   const show = await spreadAt(target)
   if (mine !== turn) return // a later turn won
-  await Promise.all(show.map(pageUrl))
+  await Promise.all(show.map(j => framed.value ? pageDims(j) : pageUrl(j)))
   if (mine !== turn) return
+  opening = null
   at.value = target
   shown.value = show
   stage.value?.scrollTo({ top: 0, left: 0 })
-  if (announceIt) cat.announce(show.length === 2 ? `Pages ${show[0]! + 1} and ${show[1]! + 1} of ${n.value}` : `Page ${target + 1} of ${n.value}`)
+  if (framed.value) {
+    frameDims.value = await pageDims(target)
+    map.value = null
+    panel.value = -1
+    void loadMap(target, startPanel, announceIt)
+  } else if (announceIt) {
+    cat.announce(show.length === 2 ? `Pages ${show[0]! + 1} and ${show[1]! + 1} of ${n.value}` : `Page ${target + 1} of ${n.value}`)
+  }
   saveProgress()
   preload()
 }
 
-const next = async () => { const last = shown.value.at(-1) ?? at.value; if (last < n.value - 1) await goTo(last + 1) }
-const prev = async () => { if (at.value > 0) await goTo(await prevStart(at.value)) }
+function mapRef(i: number): PageRefForMap | null {
+  const fp = issue.value?.fingerprint
+  const p = pages.value[i]
+  return fp && p ? { fingerprint: fp, pageIndex: i, pageName: p.path, blob: () => pageBlob(i) } : null
+}
+
+async function loadMap(i: number, startPanel: number | 'first' | 'last', announceIt: boolean) {
+  const ref = mapRef(i)
+  const m = ref ? await pm.forPage(ref) : null
+  if (at.value !== i || !framed.value) return
+  map.value = m
+  const k = m && !m.wholePage ? m.panels.length : 0
+  panel.value = !k ? -1 : startPanel === 'first' ? 0 : startPanel === 'last' ? k - 1 : Math.min(startPanel, k - 1)
+  if (announceIt) sayPanel()
+  saveProgress()
+  // Detect ahead of the reader (§7.2): the next pages first, then the rest.
+  const rest: PageRefForMap[] = []
+  for (let j = i + 1; j < n.value; j++) { const r = mapRef(j); if (r) rest.push(r) }
+  pm.ahead(rest)
+}
+
+function sayPanel() {
+  const k = panelCount.value
+  cat.announce(panel.value < 0
+    ? `Page ${at.value + 1} of ${n.value}${k ? `, ${k} panels` : ''}`
+    : `Panel ${panel.value + 1} of ${k}, page ${at.value + 1}`)
+}
+
+async function next() {
+  if (framed.value && panel.value < panelCount.value - 1) {
+    panel.value++
+    sayPanel()
+    saveProgress()
+    return
+  }
+  const last = opening ?? shown.value.at(-1) ?? at.value
+  if (last < n.value - 1) await goTo(last + 1, true, framed.value && !settings.reader.value.wholeFirst ? 'first' : -1)
+}
+async function prev() {
+  if (framed.value && panel.value >= 0) {
+    panel.value--
+    sayPanel()
+    saveProgress()
+    return
+  }
+  const from = opening ?? at.value
+  if (from > 0) await goTo(await prevStart(from), true, framed.value ? 'last' : -1)
+}
+/** A double-click on a panel. */
+function onPanelPicked() {
+  sayPanel()
+  saveProgress()
+}
 const atEnd = computed(() => (shown.value.at(-1) ?? 0) >= n.value - 1)
 
 /** The next 3 pages, decoded ahead so turning is instant (§7.1); far pages are let go. */
@@ -193,10 +274,10 @@ function saveProgress() {
     const fp = issue.value?.fingerprint
     const s = cat.store()
     if (!fp || !s) return
-    await s.exec(`INSERT INTO progress (fingerprint, page_index, mode, finished, updated_at) VALUES (?, ?, 'page', ?, ?)
-      ON CONFLICT (fingerprint) DO UPDATE SET page_index = excluded.page_index, mode = 'page',
+    await s.exec(`INSERT INTO progress (fingerprint, page_index, panel_index, mode, finished, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (fingerprint) DO UPDATE SET page_index = excluded.page_index, panel_index = excluded.panel_index, mode = excluded.mode,
         finished = MAX(progress.finished, excluded.finished), updated_at = excluded.updated_at`,
-    [fp, at.value, atEnd.value ? 1 : 0, new Date().toISOString()])
+    [fp, at.value, framed.value && panel.value >= 0 ? panel.value : null, framed.value ? 'panel' : 'page', atEnd.value ? 1 : 0, new Date().toISOString()])
   }, 400)
 }
 
@@ -216,10 +297,27 @@ function onKey(e: KeyboardEvent) {
     case 'Home': e.preventDefault(); void goTo(0); break
     case 'End': e.preventDefault(); void goTo(n.value - 1); break
     case 'f': e.preventDefault(); toggleFullscreen(); break
+    case 'v': e.preventDefault(); view.value = !view.value; break
+    case '+': case '=': if (framed.value) { e.preventDefault(); panelStage.value?.zoomIn() } break
+    case '-': case '_': if (framed.value) { e.preventDefault(); panelStage.value?.zoomOut() } break
+    case '0': if (framed.value) { e.preventDefault(); panelStage.value?.reset() } break
     case 'Escape': if (!document.fullscreenElement) void navigateTo(backTo.value); break
   }
 }
 onMounted(() => window.addEventListener('keydown', onKey))
+
+/**
+ * Frame view's click zones: a single click waits a moment, because the first
+ * click of a double-click (go to that panel) must not also turn.
+ */
+let tapTimer: ReturnType<typeof setTimeout> | undefined
+function onPanelTap(x: number, width: number) {
+  if (tapTimer) { clearTimeout(tapTimer); tapTimer = undefined; return } // the second click of a double-click
+  tapTimer = setTimeout(() => {
+    tapTimer = undefined
+    void (x < width / 3 ? prev() : next())
+  }, 260)
+}
 
 /** Click zones: the left third goes back, the rest forward. */
 function onStageClick(e: MouseEvent) {
@@ -252,12 +350,20 @@ function toggleFullscreen() {
 const onFs = () => { fullscreen.value = !!document.fullscreenElement }
 onMounted(() => document.addEventListener('fullscreenchange', onFs))
 
-watch(() => [settings.reader.value.spread, settings.reader.value.wideAlone], () => { if (state.value === 'ready') void goTo(at.value, false) })
+watch([() => settings.reader.value.spread, () => settings.reader.value.wideAlone], () => { if (state.value === 'ready') void goTo(at.value, false) })
+// Switching between page and frame view keeps the page.
+watch(framed, (f) => {
+  if (state.value !== 'ready') return
+  panel.value = -1
+  map.value = null
+  void goTo(at.value, false).then(() => cat.announce(f ? 'Frame view: panel by panel' : 'Page view'))
+})
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   document.removeEventListener('fullscreenchange', onFs)
   clearTimeout(saveTimer)
+  clearTimeout(tapTimer)
   saveProgress()
   for (const u of urls.values()) URL.revokeObjectURL(u)
   if (comicId) void cat.reader().close(comicId)
@@ -284,6 +390,19 @@ const fit = computed({
   get: () => settings.reader.value.fit,
   set: (v: FitMode) => { void settings.setReader({ fit: v }) },
 })
+const view = computed({
+  get: () => settings.reader.value.view === 'panels',
+  set: (v: boolean) => { void settings.setReader({ view: v ? 'panels' : 'page' }) },
+})
+const matte = computed({
+  get: () => settings.reader.value.matte,
+  set: (v: 'black' | 'white' | 'blur') => { void settings.setReader({ matte: v }) },
+})
+const matteItems = [
+  { label: 'Black matte', value: 'black' },
+  { label: 'White matte', value: 'white' },
+  { label: 'Blurred', value: 'blur' },
+]
 const spread = computed({
   get: () => settings.reader.value.spread === 'spread',
   set: (v: boolean) => { void settings.setReader({ spread: v ? 'spread' : 'single' }) },
@@ -312,6 +431,19 @@ const position = computed(() => {
   if (!n.value) return ''
   const s = shown.value
   return s.length === 2 ? `Pages ${s[0]! + 1}–${s[1]! + 1} of ${n.value}` : `Page ${at.value + 1} of ${n.value}`
+})
+const panelPosition = computed(() => {
+  if (!framed.value || !map.value) return ''
+  if (!panelCount.value) return 'Whole page'
+  return panel.value < 0 ? `${panelCount.value} panels` : `Panel ${panel.value + 1} of ${panelCount.value}`
+})
+/** Why frame view shows this page the way it does, when it isn't plain panels. */
+const frameNote = computed(() => {
+  const m = map.value
+  if (!framed.value || !m || m.edited) return ''
+  if (m.byBalloons) return 'No clear gutters: read by its speech balloons.'
+  if (m.uncertain) return 'Panels unclear: shown whole.'
+  return ''
 })
 const slider = computed({
   get: () => at.value + 1,
@@ -355,8 +487,14 @@ function pick(i: number) {
       <UButton :to="backTo" icon="i-lucide-arrow-left" color="neutral" variant="ghost" class="text-white" aria-label="Back to the library" />
       <h1 class="min-w-0 flex-1 truncate font-semibold" data-testid="reader-title">{{ name }}</h1>
       <template v-if="state === 'ready'">
-        <USelect v-model="fit" :items="fitItems" value-key="value" size="sm" class="w-32" aria-label="Fit" />
-        <USwitch v-model="spread" label="Two pages" size="sm" class="text-sm" />
+        <USwitch v-model="view" label="Panels" size="sm" class="text-sm" data-testid="panels-switch" />
+        <template v-if="framed">
+          <USelect v-model="matte" :items="matteItems" value-key="value" size="sm" class="w-36" aria-label="Matte" />
+        </template>
+        <template v-else>
+          <USelect v-model="fit" :items="fitItems" value-key="value" size="sm" class="w-32" aria-label="Fit" />
+          <USwitch v-model="spread" label="Two pages" size="sm" class="text-sm" />
+        </template>
         <UButton icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="text-white" @click="pagesOpen = true">Pages</UButton>
         <UButton :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'" color="neutral" variant="ghost" class="text-white" :aria-label="fullscreen ? 'Leave full screen (F)' : 'Full screen (F)'" @click="toggleFullscreen" />
       </template>
@@ -376,6 +514,12 @@ function pick(i: number) {
       <div v-else-if="state === 'error'" class="grid h-full place-items-center p-6 text-center" role="alert">
         <p>This comic couldn't be opened: {{ error }}</p>
       </div>
+      <PanelStage
+        v-else-if="framed && urls.get(at) && frameDims"
+        ref="panelStage" v-model:panel="panel" :src="urls.get(at)!" :alt="`Page ${at + 1} of ${n}`"
+        :width="frameDims.w" :height="frameDims.h" :panels="map?.wholePage ? [] : map?.panels ?? []" :views="map?.wholePage ? [] : map?.views ?? []"
+        :by-balloons="!!map?.byBalloons" :matte="matte" @tap="onPanelTap" @update:panel="onPanelPicked"
+      />
       <div
         v-else ref="stage" class="h-full overflow-auto" :class="background" data-testid="stage"
         @click="onStageClick" @wheel="onWheel"
@@ -397,6 +541,8 @@ function pick(i: number) {
       <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" class="text-white" aria-label="Previous page" :disabled="at === 0" @click="prev" />
       <USlider v-model="slider" :min="1" :max="Math.max(1, n)" class="flex-1" aria-label="Page" />
       <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" class="text-white" aria-label="Next page" :disabled="atEnd" @click="next" />
+      <span v-if="frameNote" class="hidden text-xs text-white/70 md:inline" data-testid="frame-note">{{ frameNote }}</span>
+      <span v-if="panelPosition" class="text-right text-sm tabular-nums" data-testid="panel-position">{{ panelPosition }}</span>
       <span class="w-36 text-right text-sm tabular-nums" data-testid="position">{{ position }}</span>
     </footer>
 
