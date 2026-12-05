@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "typecheck": "for p in packages/*/; do tsc -p \"$p\" || exit 1; done && pnpm --filter @pulpframe/web typecheck",
-    "fixtures": "bash scripts/fetch-fixtures.sh"
+    "fixtures": "bash scripts/fetch-fixtures.sh",
+    "score:panels": "vitest run packages/panels/src/scoring.test.ts packages/panels/src/synthetic.test.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

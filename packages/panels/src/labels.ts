@@ -13,6 +13,13 @@ export interface Box {
 
 export type PageKind = 'story' | 'cover' | 'ad' | 'text' | 'other'
 
+/**
+ * 'grid': rectangular panels in rows and columns (what the ≥80% target in
+ * design.md §10 is about); 'irregular': slanted, overlapping or borderless
+ * panels.
+ */
+export type PageLayout = 'grid' | 'irregular'
+
 export interface PageLabel {
   version: 1
   /** Image file name the label belongs to. */
@@ -23,6 +30,8 @@ export interface PageLabel {
   kind: PageKind
   /** True when the page should be read as a whole (splash, ad, letters page). */
   wholePage: boolean
+  /** Story pages only; missing in older labels (treated as not grid). */
+  layout?: PageLayout
   /** Panels in reading order. Empty when wholePage is true. */
   panels: Box[]
   note?: string
@@ -102,6 +111,7 @@ export function parseLabel(json: string): PageLabel {
     height: v.height ?? 0,
     kind: PAGE_KINDS.includes(v.kind as PageKind) ? v.kind as PageKind : 'story',
     wholePage: Boolean(v.wholePage),
+    ...(v.layout === 'grid' || v.layout === 'irregular' ? { layout: v.layout } : {}),
     panels: v.panels,
     note: v.note,
     updatedAt: v.updatedAt ?? new Date(0).toISOString(),

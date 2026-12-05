@@ -7,7 +7,7 @@ const goals = [
   { n: '6', title: 'Full-color display', to: '/color', ready: true, note: 'Original bytes through <img>, colour profiles.' },
   { n: '4', title: 'Local database', to: '/store', ready: true, note: 'SQLite-WASM in OPFS behind Store; single-tab lock.' },
   { n: '5', title: 'Fingerprinting', to: '/fingerprint', ready: true, note: 'Stable across renames; re-link after tagging.' },
-  { n: '7b–d', title: 'Panel detector + scoring', to: null, ready: false, note: 'Detector, scoring script, debug and guided views.' },
+  { n: '7b–d', title: 'Panel detector + scoring', to: '/panels', ready: true, note: 'Detector, scoring script, debug and guided views.' },
 ]
 </script>
 

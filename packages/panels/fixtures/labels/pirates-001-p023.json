@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "image": "pirates-001-p023.jpg",
+  "width": 1030,
+  "height": 1501,
+  "kind": "story",
+  "wholePage": false,
+  "layout": "grid",
+  "panels": [
+    {
+      "x": 0.0311,
+      "y": 0.0593,
+      "w": 0.4835,
+      "h": 0.2745
+    },
+    {
+      "x": 0.5117,
+      "y": 0.0426,
+      "w": 0.432,
+      "h": 0.2945
+    },
+    {
+      "x": 0.0301,
+      "y": 0.3291,
+      "w": 0.4835,
+      "h": 0.2911
+    },
+    {
+      "x": 0.5087,
+      "y": 0.3624,
+      "w": 0.433,
+      "h": 0.2598
+    },
+    {
+      "x": 0.0282,
+      "y": 0.6282,
+      "w": 0.4864,
+      "h": 0.3051
+    },
+    {
+      "x": 0.5107,
+      "y": 0.6196,
+      "w": 0.433,
+      "h": 0.3158
+    }
+  ],
+  "note": "Draft by Claude: boxes read by eye off a 5% grid, edges snapped to the panel border. Please check. 1 edge(s) had no clear border.",
+  "updatedAt": "2026-12-05T16:12:06+00:00"
+}

@@ -1,0 +1,350 @@
+<script setup lang="ts">
+import { type OpenedComic } from '@pulpframe/archive'
+import { ComicReader } from '@pulpframe/archive/client'
+import { type Box, type PageLabel, type PageScore, labelFileName, parseLabel, scorePage, summarize } from '@pulpframe/panels'
+import { PanelDetector, type PanelResult } from '@pulpframe/panels/client'
+
+useHead({ title: 'Panel detection · PulpFrame spike' })
+
+interface Page { name: string, load: () => Promise<Blob | null> }
+interface Shown { name: string, url: string, det: PanelResult, label: PageLabel | null, score: PageScore | null }
+
+const config = useRuntimeConfig().public as { panelPages: string[], panelLabels: string[] }
+const demoPages = config.panelPages
+const labelled = new Set(config.panelLabels)
+
+const pages = ref<Page[]>([])
+const source = ref('')
+const index = ref(0)
+const shown = ref<Shown | null>(null)
+const busy = ref(false)
+const error = ref('')
+const mode = ref<'guided' | 'debug'>('guided')
+const matte = ref<'black' | 'white'>('black')
+const panel = ref(-1) // -1: the whole page
+const announce = ref('')
+const all = ref<{ summary: ReturnType<typeof summarize>, rows: (PageScore & { ms: number })[] } | null>(null)
+
+let detector: PanelDetector | null = null
+let reader: ComicReader | null = null
+let comic: OpenedComic | null = null
+const cache = new Map<string, Shown>()
+
+onMounted(() => {
+  detector = new PanelDetector()
+  if (demoPages.length) {
+    // ?page=N&panel=M (1-based) opens a test page at a panel; ?view=debug opens the debug view.
+    const q = useRoute().query
+    if (q.view === 'debug') mode.value = 'debug'
+    useDemo(Number(q.page ?? 1) - 1, Number(q.panel ?? 0) - 1)
+  }
+  window.addEventListener('keydown', onKey)
+})
+onBeforeUnmount(() => {
+  detector?.terminate()
+  reader?.terminate()
+  window.removeEventListener('keydown', onKey)
+  for (const s of cache.values()) URL.revokeObjectURL(s.url)
+})
+
+async function labelFor(name: string): Promise<PageLabel | null> {
+  const file = labelFileName(name)
+  if (!labelled.has(file)) return null
+  try { return parseLabel(await (await fetch(`/panel-labels/${encodeURIComponent(file)}`)).text()) } catch { return null }
+}
+
+function setPages(list: Page[], what: string, startPage = 0, startPanel = -1) {
+  for (const s of cache.values()) URL.revokeObjectURL(s.url)
+  cache.clear()
+  pages.value = list
+  source.value = what
+  all.value = null
+  void show(Math.min(Math.max(0, startPage), list.length - 1)).then(() => {
+    const n = shown.value?.det.panels.length ?? 0
+    if (startPanel >= 0 && startPanel < n) { panel.value = startPanel; say() }
+  })
+}
+
+function useDemo(startPage = 0, startPanel = -1) {
+  setPages(demoPages.map(name => ({ name, load: async () => (await fetch(`/panel-test/${encodeURIComponent(name)}`)).blob() })), 'Public-domain test pages', startPage, startPanel)
+}
+
+function pickImages(ev: Event) {
+  const files = [...((ev.target as HTMLInputElement).files ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+  if (files.length) setPages(files.map(f => ({ name: f.name, load: async () => f })), `${files.length} images`)
+}
+
+async function pickComic(ev: Event) {
+  const file = (ev.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  error.value = ''
+  reader ??= new ComicReader()
+  if (comic) await reader.close(comic.id)
+  try {
+    const opened = await reader.open(file)
+    if (opened.kind === 'collection') { error.value = 'That is a ZIP of comics; open one comic from it at /archive.'; return }
+    comic = opened
+    const c = opened
+    setPages(c.pages.map(p => ({
+      name: p.path.split('/').pop()!,
+      // Drawn PDF pages have no image bytes; the spike skips them.
+      load: async () => p.render ? null : (await reader!.page(c.id, p.index)).blob,
+    })), file.name)
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
+async function detectPage(i: number): Promise<Shown | null> {
+  const p = pages.value[i]
+  if (!p) return null
+  const key = `${source.value}/${i}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  const blob = await p.load()
+  if (!blob) return null
+  const [det, label] = await Promise.all([detector!.detect(blob), source.value.startsWith('Public') ? labelFor(p.name) : Promise.resolve(null)])
+  const s: Shown = { name: p.name, url: URL.createObjectURL(blob), det, label, score: label ? scorePage(label, det) : null }
+  cache.set(key, s)
+  return s
+}
+
+async function show(i: number, startAt: 'whole' | 'first' | 'last' = 'whole') {
+  if (i < 0 || i >= pages.value.length) return
+  busy.value = true
+  error.value = ''
+  try {
+    const s = await detectPage(i)
+    index.value = i
+    if (!s) { shown.value = null; error.value = 'This page is drawn by pdf.js; panel view skips it in the spike.'; return }
+    shown.value = s
+    const n = s.det.panels.length
+    panel.value = startAt === 'first' && n ? 0 : startAt === 'last' && n ? n - 1 : -1
+    say()
+    void detectPage(i + 1) // detect ahead of the reader (§7.2)
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+function say() {
+  const s = shown.value
+  if (!s) return
+  const n = s.det.panels.length
+  announce.value = panel.value < 0
+    ? `Page ${index.value + 1} of ${pages.value.length}${n ? `, ${n} panels` : ', read as a whole page'}`
+    : `Panel ${panel.value + 1} of ${n}, page ${index.value + 1}`
+}
+
+function next() {
+  const n = shown.value?.det.panels.length ?? 0
+  if (panel.value < n - 1) { panel.value++; say() }
+  else void show(index.value + 1, 'whole') // the whole next page first, then its panels
+}
+function prev() {
+  if (panel.value > 0) { panel.value--; say() }
+  else if (panel.value === 0) { panel.value = -1; say() }
+  else void show(index.value - 1, 'last')
+}
+function onKey(e: KeyboardEvent) {
+  if (mode.value !== 'guided' || (e.target as HTMLElement).closest('input, select, textarea')) return
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next() }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); prev() }
+}
+
+// --- Guided view: the page stays one <img>; a CSS transform moves between panels ---
+
+const stage = ref<HTMLElement>()
+const stageSize = ref({ w: 800, h: 600 })
+let ro: ResizeObserver | null = null
+watch(stage, (el) => {
+  ro?.disconnect()
+  if (!el) return
+  ro = new ResizeObserver(([e]) => { stageSize.value = { w: e!.contentRect.width, h: e!.contentRect.height } })
+  ro.observe(el)
+})
+onBeforeUnmount(() => ro?.disconnect())
+
+const view = computed(() => {
+  const s = shown.value
+  if (!s) return null
+  const { w: W, h: H } = stageSize.value
+  const ar = s.det.width / s.det.height
+  // The page fitted to the stage: this is "scale 1".
+  const dw = Math.min(W, H * ar), dh = dw / ar
+  const box: Box | undefined = panel.value >= 0 ? s.det.panels[panel.value] : undefined
+  let scale = 1, tx = (W - dw) / 2, ty = (H - dh) / 2
+  if (box) {
+    const pad = 1.04
+    const pw = box.w * dw, ph = box.h * dh
+    scale = Math.min(W / (pw * pad), H / (ph * pad))
+    tx = W / 2 - scale * (box.x * dw + pw / 2)
+    ty = H / 2 - scale * (box.y * dh + ph / 2)
+  }
+  return { dw, dh, box, transform: `translate(${tx}px, ${ty}px) scale(${scale})` }
+})
+
+// --- Debug view ---
+
+const pct = (b: Box) => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` })
+
+async function detectAll() {
+  busy.value = true
+  const rows: (PageScore & { ms: number })[] = []
+  try {
+    for (let i = 0; i < pages.value.length; i++) {
+      const s = await detectPage(i)
+      if (s?.score) rows.push({ ...s.score, ms: Math.round(s.det.decodeMs + s.det.detectMs) })
+    }
+    all.value = { summary: summarize(rows), rows }
+    announce.value = `${all.value.summary.correct} of ${all.value.summary.pages} labelled pages correct`
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="mx-auto max-w-6xl space-y-5 p-6">
+    <div>
+      <h1 class="text-2xl font-bold">Goal 7 · Panel detection</h1>
+      <p class="max-w-prose text-muted">
+        Panels found in a background worker from each page's own paper colour and its gutters, then read panel by panel.
+        The page is always the original image; moving between panels is a CSS transform.
+      </p>
+    </div>
+
+    <p class="sr-only" aria-live="polite" data-testid="announce">{{ announce }}</p>
+
+    <div class="flex flex-wrap items-end gap-3">
+      <UButton v-if="demoPages.length" variant="soft" icon="i-lucide-images" @click="useDemo()">Test pages ({{ demoPages.length }})</UButton>
+      <label class="flex items-center gap-2 text-sm">
+        <span>Page images</span>
+        <input type="file" multiple accept="image/*" class="rounded border border-default p-1" data-testid="pick-images" @change="pickImages">
+      </label>
+      <label class="flex items-center gap-2 text-sm">
+        <span>A comic</span>
+        <input type="file" accept=".cbz,.cbr,.cb7,.zip,.rar,.7z,.pdf" class="rounded border border-default p-1" data-testid="pick-comic" @change="pickComic">
+      </label>
+    </div>
+
+    <p v-if="error" class="rounded border border-error p-3" role="alert">{{ error }}</p>
+
+    <template v-if="pages.length">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex rounded border border-default" role="group" aria-label="View">
+          <UButton :variant="mode === 'guided' ? 'solid' : 'ghost'" :aria-pressed="mode === 'guided'" @click="mode = 'guided'">Guided view</UButton>
+          <UButton :variant="mode === 'debug' ? 'solid' : 'ghost'" :aria-pressed="mode === 'debug'" @click="mode = 'debug'">Debug view</UButton>
+        </div>
+        <span class="text-sm text-muted">{{ source }} · page {{ index + 1 }} of {{ pages.length }}<template v-if="shown"> · {{ shown.name }}</template></span>
+        <UButton v-if="mode === 'debug' && labelled.size && source.startsWith('Public')" size="sm" variant="soft" :loading="busy" @click="detectAll">Score all labelled pages</UButton>
+      </div>
+
+      <!-- Guided view -->
+      <section v-if="mode === 'guided'" aria-label="Guided view" class="space-y-3">
+        <div
+          ref="stage" class="stage relative h-[70vh] overflow-hidden rounded"
+          :class="matte === 'black' ? 'bg-black' : 'bg-white'" data-testid="stage"
+        >
+          <div
+            v-if="shown && view" class="page absolute top-0 left-0 origin-top-left"
+            :style="{ width: `${view.dw}px`, height: `${view.dh}px`, transform: view.transform }"
+            data-testid="page-layer"
+          >
+            <img :src="shown.url" :alt="`Page ${index + 1}`" class="block size-full select-none" draggable="false">
+            <!-- The matte: everything outside the current panel is dimmed. -->
+            <div
+              v-if="view.box" class="matte pointer-events-none absolute"
+              :class="matte === 'black' ? 'matte-black' : 'matte-white'" :style="pct(view.box)"
+            />
+          </div>
+          <p v-if="busy && !shown" class="absolute inset-0 grid place-items-center text-muted">Finding panels…</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <UButton icon="i-lucide-chevron-left" variant="soft" aria-label="Previous (left arrow)" :disabled="busy || (index === 0 && panel < 0)" @click="prev" />
+          <UButton icon="i-lucide-chevron-right" aria-label="Next (right arrow or space)" :disabled="busy" @click="next" />
+          <span class="text-sm" data-testid="position">
+            <template v-if="shown">
+              {{ panel < 0 ? 'Whole page' : `Panel ${panel + 1} of ${shown.det.panels.length}` }}
+              <template v-if="shown.det.wholePage"> (read as a whole page)</template>
+            </template>
+          </span>
+          <USelect
+            v-model="matte" :items="[{ label: 'Black matte', value: 'black' }, { label: 'White matte', value: 'white' }]"
+            class="w-40" aria-label="Matte colour"
+          />
+        </div>
+      </section>
+
+      <!-- Debug view -->
+      <section v-else aria-label="Debug view" class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div v-if="shown" class="relative self-start" data-testid="debug-page">
+          <img :src="shown.url" :alt="`Page ${index + 1} with detected panels`" class="block w-full">
+          <div v-for="(b, i) in shown.det.panels" :key="`d${i}`" class="absolute border-4 border-green-600" :style="pct(b)" data-testid="det-box">
+            <span class="absolute top-1 left-1 bg-green-700 px-1.5 text-sm font-bold text-white">{{ i + 1 }}</span>
+          </div>
+          <template v-if="shown.det.wholePage">
+            <div v-for="(b, i) in shown.det.candidates" :key="`c${i}`" class="absolute border-2 border-dashed border-neutral-500" :style="pct(b)" />
+          </template>
+          <template v-if="shown.label">
+            <div v-for="(b, i) in shown.label.panels" :key="`l${i}`" class="absolute m-1.5 border-2 border-fuchsia-600" :style="pct(b)" />
+          </template>
+        </div>
+        <aside class="space-y-3 text-sm">
+          <div class="flex gap-2">
+            <UButton icon="i-lucide-chevron-left" variant="soft" aria-label="Previous page" :disabled="busy || index === 0" @click="show(index - 1)" />
+            <UButton icon="i-lucide-chevron-right" variant="soft" aria-label="Next page" :disabled="busy || index === pages.length - 1" @click="show(index + 1)" />
+          </div>
+          <dl v-if="shown" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1" data-testid="debug-info">
+            <dt class="text-muted">Result</dt><dd>{{ shown.det.wholePage ? 'Whole page' : `${shown.det.panels.length} panels` }}</dd>
+            <dt class="text-muted">Why</dt><dd>{{ shown.det.reason }}</dd>
+            <dt class="text-muted">Confidence</dt><dd>{{ shown.det.confidence }}</dd>
+            <dt class="text-muted">Paper</dt>
+            <dd class="flex items-center gap-2">
+              <span class="inline-block size-4 rounded border border-default" :style="{ background: `rgb(${shown.det.paper.join(',')})` }" />
+              rgb({{ shown.det.paper.join(', ') }})
+            </dd>
+            <dt class="text-muted">Time</dt><dd>{{ Math.round(shown.det.decodeMs) }} ms decode + {{ Math.round(shown.det.detectMs) }} ms detect</dd>
+            <dt class="text-muted">Detector</dt><dd>{{ shown.det.version }}</dd>
+            <template v-if="shown.score">
+              <dt class="text-muted">Against label</dt>
+              <dd data-testid="page-score">{{ shown.score.correct ? 'Correct' : `Wrong: ${shown.score.problem}` }}</dd>
+            </template>
+          </dl>
+          <p class="text-xs text-muted">
+            <span class="font-semibold text-green-700 dark:text-green-400">Green, numbered:</span> detected panels in reading order.
+            <span class="font-semibold text-fuchsia-700 dark:text-fuchsia-400">Magenta:</span> the hand label.
+            Dashed grey: candidates rejected when the page falls back to whole-page view.
+          </p>
+          <div v-if="all" data-testid="score-all">
+            <p class="font-semibold">
+              {{ all.summary.correct }} of {{ all.summary.pages }} labelled pages correct ({{ all.summary.percent }}%);
+              grid pages {{ all.summary.gridCorrect }} of {{ all.summary.gridPages }}<template v-if="all.summary.gridPercent !== null"> ({{ all.summary.gridPercent }}%)</template>
+            </p>
+            <ul class="mt-1 space-y-0.5">
+              <li v-for="r in all.rows.filter(r => !r.correct)" :key="r.image">✗ {{ r.image }}: {{ r.problem }}</li>
+            </ul>
+          </div>
+        </aside>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.page {
+  transition: transform 450ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.matte {
+  transition: inset 450ms, width 450ms, height 450ms, left 450ms, top 450ms;
+}
+.matte-black { box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.88); }
+.matte-white { box-shadow: 0 0 0 200vmax rgb(255 255 255 / 0.9); }
+@media (prefers-reduced-motion: reduce) {
+  .page, .matte { transition: none; }
+}
+</style>

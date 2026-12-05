@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "image": "pirates-001-p008.jpg",
+  "width": 1030,
+  "height": 1501,
+  "kind": "story",
+  "wholePage": false,
+  "layout": "grid",
+  "panels": [
+    {
+      "x": 0.0563,
+      "y": 0.0793,
+      "w": 0.4748,
+      "h": 0.2638
+    },
+    {
+      "x": 0.5437,
+      "y": 0.0533,
+      "w": 0.4311,
+      "h": 0.2905
+    },
+    {
+      "x": 0.0544,
+      "y": 0.3817,
+      "w": 0.5165,
+      "h": 0.2638
+    },
+    {
+      "x": 0.5825,
+      "y": 0.3398,
+      "w": 0.3903,
+      "h": 0.3051
+    },
+    {
+      "x": 0.0553,
+      "y": 0.6895,
+      "w": 0.5194,
+      "h": 0.2578
+    },
+    {
+      "x": 0.5864,
+      "y": 0.6722,
+      "w": 0.3854,
+      "h": 0.2751
+    }
+  ],
+  "note": "Draft by Claude: boxes read by eye off a 5% grid, edges snapped to the panel border. Please check.",
+  "updatedAt": "2026-12-05T16:12:06+00:00"
+}

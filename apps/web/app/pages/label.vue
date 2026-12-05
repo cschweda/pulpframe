@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   defaultReadingOrder, labelFileName, normalizeBox, parseLabel, serializeLabel,
-  PAGE_KINDS, type Box, type PageKind, type PageLabel,
+  PAGE_KINDS, type Box, type PageKind, type PageLabel, type PageLayout,
 } from '@pulpframe/panels'
 import { ensurePermission, handleStore, naturalCompare, supportsFolderPicker } from '@pulpframe/sources'
 
@@ -269,6 +269,12 @@ function setKind(v: PageKind) {
   else changed()
 }
 
+function setLayout(v: PageLayout | 'unset') {
+  if (v === 'unset') delete label.value!.layout
+  else label.value!.layout = v
+  changed()
+}
+
 function nudge(i: number, dx: number, dy: number, resize: boolean) {
   const b = label.value!.panels[i]!
   label.value!.panels[i] = normalizeBox(resize
@@ -323,6 +329,11 @@ const boxStyle = (b: Box) => {
   return { left: pct(n.x), top: pct(n.y), width: pct(n.w), height: pct(n.h) }
 }
 const kindItems = PAGE_KINDS.map(k => ({ label: k, value: k }))
+const layoutItems = [
+  { label: 'Not set', value: 'unset' },
+  { label: 'Grid (rectangular rows and columns)', value: 'grid' },
+  { label: 'Irregular (slanted, overlapping, borderless)', value: 'irregular' },
+]
 </script>
 
 <template>
@@ -414,6 +425,9 @@ const kindItems = PAGE_KINDS.map(k => ({ label: k, value: k }))
 
         <UFormField label="Page kind">
           <USelect :model-value="label.kind" :items="kindItems" class="w-full" @update:model-value="setKind($event as PageKind)" />
+        </UFormField>
+        <UFormField v-if="label.kind === 'story' && !label.wholePage" label="Layout" help="The ≥80% target counts grid pages.">
+          <USelect :model-value="label.layout ?? 'unset'" :items="layoutItems" class="w-full" @update:model-value="setLayout($event as PageLayout | 'unset')" />
         </UFormField>
         <USwitch :model-value="label.wholePage" label="Read as whole page (W)" @update:model-value="setWholePage" />
 
