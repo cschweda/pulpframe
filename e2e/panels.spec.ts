@@ -94,6 +94,8 @@ test('mouse: wheel zooms, drag moves the page, double-click zooms to a panel', a
   expect(moved.tx).toBeCloseTo(zoomed.tx - 120, 0)
   expect(moved.ty).toBeCloseTo(zoomed.ty - 80, 0)
   await expect(page.getByRole('button', { name: /Back to the panel/ })).toBeVisible()
+  // Moved by hand: the whole page is lit, nothing dimmed.
+  await expect(layer.locator('.matte')).toHaveCount(0)
 
   // Back to the whole page, then double-click the top-right panel (panel 2).
   await page.keyboard.press('0')

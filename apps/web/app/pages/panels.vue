@@ -334,7 +334,7 @@ async function detectAll() {
             <img :src="shown.url" :alt="`Page ${index + 1}`" class="block size-full select-none" draggable="false">
             <!-- The matte: everything outside the current panel is dimmed. -->
             <div
-              v-if="view.box" class="matte pointer-events-none absolute"
+              v-if="view.box && !free" class="matte pointer-events-none absolute"
               :class="matte === 'black' ? 'matte-black' : 'matte-white'" :style="pct(view.box)"
             />
           </div>
