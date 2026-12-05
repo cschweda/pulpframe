@@ -3,9 +3,13 @@ import { expect } from '@playwright/test'
 import { clearApp, gotoApp, test } from './app-helpers'
 
 /** Phase 2 frame view in the reader (design.md §7.2), on the demo's Pepper&Carrot (page 3: three panels). */
-test('frame view: panel by panel, whole page first, double-click, resume', async ({ page }) => {
+test('frame view: panel by panel, whole page first, double-click, resume', async ({ page, browserName }) => {
   test.skip(!existsSync('fixtures/demo/manifest.json'), 'run scripts/build-demo.py first')
   test.setTimeout(180_000)
+  // Headless Firefox under load stops ticking CSS transitions, leaving the page
+  // drawn mid-move where the test aims its double-click. Reduced motion has no
+  // transitions (and tests that path); Chromium and WebKit keep the animation.
+  if (browserName === 'firefox') await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/spike')
   await clearApp(page)
   await gotoApp(page, '/')

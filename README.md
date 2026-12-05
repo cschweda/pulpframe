@@ -26,7 +26,10 @@ The droplet also runs a few small services around the reader:
 
 ## Docs
 
+- **Using PulpFrame:** the Help page in the app (`/help`): libraries, reading, frame view, fixing panels, keyboard shortcuts, backups, browsers, privacy. It works offline and matches the version you run.
 - [Design document](docs/design.md)
+- Plans and results: [Phase 0](docs/phase0-results.md), [Phase 1](docs/phase1-plan.md), [Phase 2](docs/phase2-plan.md), [Phase 3](docs/phase3-plan.md)
+- [Accessibility: the WCAG 2.2 AA audit](docs/accessibility.md)
 - [Claude Code kickoff prompt — Phase 0 spike](docs/kickoff-prompt.md)
 
 ## Development

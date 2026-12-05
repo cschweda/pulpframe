@@ -19,6 +19,7 @@ const libraryItems = computed<NavigationMenuItem[]>(() => cat.libraries.value.ma
 })))
 const footer = computed<NavigationMenuItem[]>(() => [
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
+  { label: 'Help', icon: 'i-lucide-circle-help', to: '/help' },
   { label: 'Phase 0 spike', icon: 'i-lucide-flask-conical', to: '/spike' },
 ])
 

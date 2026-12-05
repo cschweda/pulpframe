@@ -6,8 +6,8 @@ The comics themselves are the reader's own files: scanned pages are images with 
 
 ## How it was checked
 
-- **Automated, every screen with real data.** `e2e/a11y-snapshots.spec.ts` walks the app with a library and the demo library added, and saves 13 screens in light and in dark (26 pages, with the app's CSS inlined): empty home, home, a library with a scan failure, the rename and remove dialogs, the demo library, All comics, a search with no match, the reader in page view and in frame view, the panel editor, Settings, and the Firefox/Safari "pick the folder again" notice.
-  - **axecap** (axe-core 4.14, WCAG 2.2 A and AA rules), at a desktop and a phone-sized viewport: **0 violations on all 26** after the fixes below.
+- **Automated, every screen with real data.** `e2e/a11y-snapshots.spec.ts` walks the app with a library and the demo library added, and saves 14 screens in light and in dark (28 pages, with the app's CSS inlined): empty home, home, a library with a scan failure, the rename and remove dialogs, the demo library, All comics, a search with no match, the reader in page view and in frame view, the panel editor, Settings, Help, and the Firefox/Safari "pick the folder again" notice.
+  - **axecap** (axe-core 4.14, WCAG 2.2 A and AA rules), at a desktop and a phone-sized viewport: **0 violations on all 28** after the fixes below.
   - **contrastcap** (pixel-level contrast, AA): 0 failures after the fixes, apart from two flags that turned out to come from the snapshot method, not the app. One was the "Pages" button: the header behind it is solid dark (#0f172a-ish), and the pixel sample came from the page image below it. The other was the name field in the dark rename dialog: the snapshot caught the dialog mid-fade. In the live app its text is white on `oklch(0.208 0.042 265.755)`, about 16:1.
 - **Keyboard.** The end-to-end tests drive every task from the keyboard in Chromium, Firefox and WebKit: adding a library, the cover grid (arrow keys), the reader (keys, the page slider), frame view, the panel editor (pick, move, resize, delete, reorder, save, Escape), Settings and the dialogs.
 - **By hand**, against each criterion below.
@@ -92,7 +92,7 @@ Pass = conforms; N/A = no content of that kind.
 | 3.2.2 On input | A | Pass | Settings apply as they change and say so; nothing navigates away. |
 | 3.2.3 Consistent navigation | AA | Pass | The same sidebar on every app page. |
 | 3.2.4 Consistent identification | AA | Pass | |
-| 3.2.6 Consistent help | A | Pass | The Help link is in the same place on every page (Phase 3 step 5). |
+| 3.2.6 Consistent help | A | Pass | Help is in the sidebar footer on every app page, and in the reader's header. |
 | 3.3.1 Error identification | A | Pass | Scan failures list each file and why; errors in the reader use `role="alert"`. |
 | 3.3.2 Labels or instructions | A | Pass | |
 | 3.3.3 Error suggestion | AA | Pass | e.g. "Pick the folder for … again to read it", "The demo library needs a network connection". |

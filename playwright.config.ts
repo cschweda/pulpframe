@@ -9,8 +9,8 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     // Firefox and Safari: the app with folders picked for one visit (Phase 3).
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /app-(session|demo|library|reader|frames|settings)\.spec\.ts/ },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: /app-(session|demo|library|reader|frames|settings)\.spec\.ts/ },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /app-(session|demo|library|reader|frames|settings|help)\.spec\.ts/ },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: /app-(session|demo|library|reader|frames|settings|help)\.spec\.ts/ },
   ],
   webServer: {
     command: `pnpm --filter @pulpframe/web dev --port ${port}`,

@@ -30,6 +30,10 @@ Each step is tested, committed and pushed to `main`.
 
 ## Results
 
+**Step 1, Firefox and Safari:** `SessionSource` (`<input webkitdirectory>`). The app tests (library, reader, frame view, settings, demo, help, and the pick-again flow) run in Chromium, Firefox and WebKit. Two Playwright quirks, not app bugs: WebKit needs a persistent context for OPFS, and on macOS those contexts share one OPFS, so WebKit tests take turns; Playwright's Firefox reports a cancel for a folder given to its file chooser, so the tests set the input directly.
+
+**Step 2, offline:** `@vite-pwa/nuxt`; the service worker precaches the app (about 5.4 MB, SQLite and libarchive WebAssembly and pdf.js's worker included). `pnpm test:pwa` builds the app, serves it statically, switches the network off, then adds a library, scans it and reads.
+
 **Step 3, 10k-issue libraries** (`SCALE_COMICS=10000 pnpm test:e2e e2e/app-scale.spec.ts`, Chromium, an M-series Mac, small generated CBZ files; real comics take longer per file to read):
 
 | | Before | After |
@@ -43,6 +47,12 @@ Each step is tested, committed and pushed to `main`.
 | Home opens | — | 0.20 s |
 
 What changed: during a scan the grid reloaded every 10 comics, which at 10k meant a thousand reloads of a growing list; it now reloads every 2 seconds. Grouping no longer copies each group's list for every comic added to it, search text is built once per list instead of on every keystroke, the lists aren't made deeply reactive, and scrolling measures once per frame.
+
+**Step 4, WCAG 2.2 AA:** 0 axe violations on 28 screens (14 in light and dark) in light and dark, at desktop and phone width; six problems fixed (grid structure, a faint label, small targets, drag-only editing and zoom, single-key shortcuts, a floating notice). Details and what's left for a person: `docs/accessibility.md`.
+
+**Step 5, help:** `/help` in the app rather than a separate docs site: it works offline and always matches the running version. Linked from the sidebar and the reader header on every page.
+
+**Exit criteria:** the automated WCAG 2.2 AA audit passes and every criterion is reviewed; a screen-reader pass by a person (VoiceOver, NVDA) is still to do. A 10,000-comic library scans in linear time and browses without lag.
 
 ## Out of scope for Phase 3
 

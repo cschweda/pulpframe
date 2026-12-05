@@ -557,6 +557,7 @@ function pick(i: number) {
         <UButton icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="text-white" @click="pagesOpen = true">Pages</UButton>
         <UButton :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'" color="neutral" variant="ghost" class="text-white" :aria-label="fullscreen ? 'Leave full screen (F)' : 'Full screen (F)'" @click="toggleFullscreen" />
       </template>
+      <UButton to="/help#reading" icon="i-lucide-circle-help" color="neutral" variant="ghost" class="text-white" aria-label="Help" />
     </header>
 
     <main id="main" class="relative min-h-0 flex-1">
