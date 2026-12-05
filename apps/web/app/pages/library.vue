@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ layout: 'spike' })
 import {
   FsaSource, naturalCompare, supportsFolderPicker,
   type AccessState, type FileEntry, type LibraryRef, type WalkProgress,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ layout: 'spike' })
 import {
   defaultReadingOrder, labelFileName, normalizeBox, parseLabel, serializeLabel,
   PAGE_KINDS, type Box, type PageKind, type PageLabel, type PageLayout,

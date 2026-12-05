@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ layout: 'spike' })
 import { SAMPLE_COMICINFO, addComicInfo, withoutLastPage, zipPageNames } from '@pulpframe/archive'
 import { fingerprint, matchRescan, pageNamesKey, type CatalogFile, type RescanResult } from '@pulpframe/core'
 import { OpfsStore, TabLock, relinkFingerprint, resolveFingerprint, type Ownership } from '@pulpframe/store'

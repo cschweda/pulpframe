@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ layout: 'spike' })
 import { OpfsStore, TabLock, type OpenInfo, type Ownership } from '@pulpframe/store'
 
 useHead({ title: 'Local database · PulpFrame spike' })

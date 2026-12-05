@@ -23,7 +23,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
-      title: 'PulpFrame — Phase 0 spike',
+      title: 'PulpFrame',
     },
   },
   nitro: {

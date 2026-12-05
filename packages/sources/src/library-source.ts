@@ -51,6 +51,9 @@ export interface LibrarySource {
   walk(ref: LibraryRef, onProgress?: (p: WalkProgress) => void): AsyncIterable<FileEntry>
   /** A lazy, sliceable File for one comic file. */
   open(ref: LibraryRef, relPath: string): Promise<File>
+  /** The page images of an image-folder comic (format 'images'), in no particular order. */
+  openImages(ref: LibraryRef, relPath: string): Promise<File[]>
+  rename(ref: LibraryRef, name: string): Promise<LibraryRef>
   remove(ref: LibraryRef): Promise<void>
 }
 

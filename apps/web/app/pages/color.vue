@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ layout: 'spike' })
 import type { OpenedComic } from '@pulpframe/archive'
 import { ComicReader, canShowJpegXl } from '@pulpframe/archive/client'
 

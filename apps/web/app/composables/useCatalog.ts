@@ -1,0 +1,170 @@
+/**
+ * The app's catalog: the local database (one owning tab, design.md §12),
+ * the libraries (FsaSource, §6), the shared archive reader, and scanning.
+ * One instance for the whole app.
+ */
+import { ComicReader } from '@pulpframe/archive/client'
+import { type ScanProgress, type ScanResult, scanLibrary } from '@pulpframe/core'
+import { type AccessState, FsaSource, type LibraryRef, supportsFolderPicker } from '@pulpframe/sources'
+import { OpfsStore, type Ownership, TabLock } from '@pulpframe/store'
+
+export interface LibraryView {
+  ref: LibraryRef
+  access: AccessState
+  count: number
+  lastScannedAt: string | null
+}
+
+export interface ScanState {
+  libraryId: string
+  name: string
+  progress: ScanProgress
+}
+
+const db = ref<Ownership | 'starting' | 'unsupported' | 'error'>('starting')
+const dbError = ref('')
+const libraries = ref<LibraryView[]>([])
+const scanning = ref<ScanState | null>(null)
+const lastScan = ref<{ libraryId: string, name: string, result: ScanResult } | null>(null)
+/** Bumped whenever the catalog changes, so views reload. */
+const version = ref(0)
+/** Short messages for the polite live region. */
+const announcement = ref('')
+
+let store: OpfsStore | null = null
+let lock: TabLock | null = null
+let reader: ComicReader | null = null
+const source = new FsaSource()
+let started: Promise<void> | null = null
+
+function announce(text: string) {
+  announcement.value = ''
+  // A fresh string each time, so screen readers repeat a message that hasn't changed.
+  setTimeout(() => { announcement.value = text }, 30)
+}
+
+async function refreshLibraries() {
+  const refs = await source.list()
+  const counts = store ? await store.query<{ library_id: string, n: number, last: string | null }>(`
+    SELECT l.id AS library_id, count(i.id) AS n, l.last_scanned_at AS last FROM library l LEFT JOIN issue i ON i.library_id = l.id GROUP BY l.id`) : []
+  const byId = new Map(counts.map(c => [c.library_id, c]))
+  libraries.value = await Promise.all(refs.map(async ref => ({
+    ref,
+    access: await source.access(ref).catch(() => 'denied' as const),
+    count: byId.get(ref.id)?.n ?? 0,
+    lastScannedAt: byId.get(ref.id)?.last ?? null,
+  })))
+}
+
+function start(): Promise<void> {
+  started ??= (async () => {
+    if (!supportsFolderPicker() || !('storage' in navigator)) { db.value = 'unsupported'; return }
+    lock = new TabLock({
+      onAcquired: async () => {
+        try {
+          store = (await OpfsStore.open()).store
+        } catch (e) {
+          db.value = 'error'
+          dbError.value = (e as Error).message
+          throw e
+        }
+        await refreshLibraries()
+        version.value++
+      },
+      onLost: async () => { await store?.close(); store = null },
+      onChange: (s) => { db.value = s },
+    })
+    await lock.start().catch(() => {})
+  })()
+  return started
+}
+
+function getReader(): ComicReader {
+  return (reader ??= new ComicReader())
+}
+
+function need(): OpfsStore {
+  if (!store) throw new Error('The local database is not open in this tab')
+  return store
+}
+
+async function scan(ref: LibraryRef): Promise<ScanResult | null> {
+  if (scanning.value) return null
+  const s = need()
+  scanning.value = { libraryId: ref.id, name: ref.name, progress: { phase: 'walking', found: 0, done: 0, total: 0 } }
+  announce(`Scanning ${ref.name}…`)
+  let lastAnnounced = 0
+  try {
+    const result = await scanLibrary({
+      store: s,
+      entries: source.walk(ref),
+      open: e => e.format === 'images' ? source.openImages(ref, e.relPath) : source.open(ref, e.relPath),
+      inspect: async (f) => {
+        const r = await getReader().inspect(f)
+        return { pageNames: r.pageNames, comicInfo: r.comicInfo, cover: r.cover, collection: r.kind === 'collection' }
+      },
+      onProgress: (p) => {
+        if (scanning.value) scanning.value = { ...scanning.value, progress: p }
+        // Covers appear as they're processed (design.md §6): reload the grid now and then.
+        if (p.phase === 'reading' && p.done - lastAnnounced >= 10) { lastAnnounced = p.done; version.value++ }
+      },
+    }, { id: ref.id, name: ref.name, kind: ref.kind })
+    lastScan.value = { libraryId: ref.id, name: ref.name, result }
+    const changes = result.added + result.replaced + result.relinked
+    announce(`${ref.name}: ${result.found - result.failed.length} comics${changes ? `, ${changes} new or changed` : ''}${result.removed ? `, ${result.removed} removed` : ''}${result.failed.length ? `, ${result.failed.length} couldn't be read` : ''}.`)
+    return result
+  } finally {
+    scanning.value = null
+    await refreshLibraries()
+    version.value++
+  }
+}
+
+async function addLibrary(name?: string): Promise<LibraryRef | null> {
+  need()
+  const ref = await source.pickLibrary(name)
+  if (!ref) return null
+  await refreshLibraries()
+  void scan(ref)
+  return ref
+}
+
+async function renameLibrary(ref: LibraryRef, name: string) {
+  const renamed = await source.rename(ref, name)
+  await need().exec(`UPDATE library SET name = ? WHERE id = ?`, [renamed.name, ref.id])
+  await refreshLibraries()
+  announce(`Renamed to ${renamed.name}.`)
+}
+
+/** Forget a library. Its files are never touched; progress stays under each comic's fingerprint. */
+async function removeLibrary(ref: LibraryRef) {
+  await need().exec(`DELETE FROM library WHERE id = ?`, [ref.id])
+  await source.remove(ref)
+  await refreshLibraries()
+  version.value++
+  announce(`${ref.name} removed from PulpFrame. Its files are untouched.`)
+}
+
+/** One click for every library that needs permission again (design.md §6). */
+async function reconnect() {
+  const waiting = libraries.value.filter(l => l.access !== 'granted').map(l => l.ref)
+  const granted = await source.reconnect(waiting)
+  await refreshLibraries()
+  version.value++
+  announce(granted.length === waiting.length ? 'Libraries reconnected.' : `${granted.length} of ${waiting.length} libraries reconnected.`)
+}
+
+async function takeOver() {
+  await lock?.takeOver()
+}
+
+export function useCatalog() {
+  return {
+    db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
+    lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
+    start, scan, addLibrary, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce,
+    store: () => store,
+    source,
+    reader: getReader,
+  }
+}

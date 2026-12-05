@@ -64,7 +64,10 @@ export function parseFileName(fileName: string, relPath?: string): NameMetadata 
   let number: string | null = null
   const m = s.match(/(?:#\s*|\b(?:ep|episode|issue|no\.?)\s*|\s|^)(\d+(?:\.\d+)?)\s*$/i)
   if (m) {
-    number = normNumber(m[1]!)
+    const bare = !/^\s*#/.test(m[0]) && !/^\s*(ep|episode|issue|no)/i.test(m[0])
+    // "Weird Tales 1934": a bare trailing 1900–2099 with no year yet is the year, not issue #1934.
+    if (bare && year === null && /^\d{4}$/.test(m[1]!) && isYear(Number(m[1])) && s.slice(0, m.index).trim()) year = Number(m[1])
+    else number = normNumber(m[1]!)
     s = s.slice(0, m.index)
   }
   let series = clean(s.replace(/\b(issue|ep|episode|no\.?)\s*$/i, '')) || null

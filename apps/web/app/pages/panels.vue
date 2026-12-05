@@ -1,4 +1,5 @@
 <script setup lang="ts">
+definePageMeta({ layout: 'spike' })
 import { type OpenedComic } from '@pulpframe/archive'
 import { ComicReader } from '@pulpframe/archive/client'
 import { fingerprint } from '@pulpframe/core'

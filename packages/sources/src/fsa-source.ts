@@ -122,6 +122,26 @@ export class FsaSource implements LibrarySource {
     return (await dir.getFileHandle(fileName)).getFile()
   }
 
+  async openImages(ref: LibraryRef, relPath: string): Promise<File[]> {
+    let dir = await this.handle(ref)
+    for (const part of relPath.split('/').filter(Boolean)) dir = await dir.getDirectoryHandle(part)
+    const files: File[] = []
+    for await (const entry of dir.values()) {
+      if (entry.kind === 'file' && !isIgnored(entry.name) && (isImageName(entry.name) || entry.name.toLowerCase() === 'comicinfo.xml')) {
+        files.push(await (entry as FileSystemFileHandle).getFile())
+      }
+    }
+    return files
+  }
+
+  async rename(ref: LibraryRef, name: string): Promise<LibraryRef> {
+    const stored = await handleStore.get<StoredLibrary>(PREFIX + ref.id)
+    if (!stored) throw new Error(`Library "${ref.name}" is not stored in this browser`)
+    const renamed = { ...stored.ref, name: name.trim() || stored.ref.name }
+    await handleStore.set(PREFIX + ref.id, { ...stored, ref: renamed } satisfies StoredLibrary)
+    return renamed
+  }
+
   async remove(ref: LibraryRef): Promise<void> {
     await handleStore.delete(PREFIX + ref.id)
   }

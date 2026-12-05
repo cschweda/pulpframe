@@ -16,6 +16,9 @@ describe('parseFileName', () => {
     ['Uncanny X-Men 012.1 (2012).cbz', undefined, { series: 'Uncanny X-Men', number: '12.1', year: 2012 }],
     ['2000 AD 0042 (1977).cbz', undefined, { series: '2000 AD', number: '42', year: 1977 }],
     ['Sgt. Rock Annual 2 (1982).cbr', undefined, { series: 'Sgt. Rock Annual', number: '2', year: 1982 }],
+    ['Weird Tales 1934.pdf', undefined, { series: 'Weird Tales', number: null, year: 1934 }],
+    ['Detective Comics #1000 (2019).cbz', undefined, { series: 'Detective Comics', number: '1000', year: 2019 }],
+    ['Action Comics 1950 (2016).cbz', undefined, { series: 'Action Comics', number: '1950', year: 2016 }],
     // No number at all: a graphic novel or one-shot.
     ['The Hobbit (1989).cbz', undefined, { series: 'The Hobbit', number: null, year: 1989 }],
     // A bare number: the series comes from the folder.
