@@ -20,7 +20,7 @@ test('add a library, scan it, browse covers, rename and remove it', async ({ pag
   await expect(page).toHaveURL(/\/libraries\//)
   await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
   await expect(page.getByTestId('scan-failures')).toContainText('Broken 001.cbz')
-  const grid = page.getByRole('list', { name: 'Comics in app-e2e-library' })
+  const grid = page.getByRole('grid', { name: 'Comics in app-e2e-library' })
   await expect(grid.getByTestId('cover-card')).toHaveText([
     /Conan the Barbarian #1 \(1970\)/,
     /Conan the Barbarian #2 \(1971\)/,
@@ -56,4 +56,56 @@ test('add a library, scan it, browse covers, rename and remove it', async ({ pag
   await page.getByRole('button', { name: 'Remove' }).click()
   await page.getByRole('button', { name: 'Remove library' }).click()
   await expect(page.getByTestId('empty-home')).toBeVisible()
+})
+
+test('browse: group, search, filter, arrow keys, continue reading', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/spike')
+  await clearApp(page)
+  await makeLibrary(page)
+  await page.goto('/')
+  await page.getByTestId('empty-home').getByRole('button', { name: 'Add a library…' }).click()
+  await expect(page).toHaveURL(/\/libraries\//)
+  await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
+  await page.getByRole('link', { name: 'All comics' }).click()
+  await expect(page).toHaveURL(/\/all$/)
+
+  // Grouped by series by default.
+  await expect(page.getByTestId('section-heading')).toHaveText(['Conan the Barbarian (2)', 'Weird Tales (1)'])
+  const grid = page.getByRole('grid', { name: 'All comics' })
+
+  // Search narrows it; the URL keeps it.
+  await page.getByRole('searchbox', { name: 'Search comics' }).fill('conan 2')
+  await expect(grid.getByTestId('cover-card')).toHaveText([/Conan the Barbarian #2/])
+  await expect(page.getByTestId('count')).toHaveText('1 of 3 comics')
+  await expect(page).toHaveURL(/q=conan/)
+  await page.getByRole('searchbox', { name: 'Search comics' }).fill('')
+
+  // Group by folder.
+  await page.getByTestId('group').click()
+  await page.getByRole('option', { name: 'By folder' }).click()
+  await expect(page.getByTestId('section-heading')).toHaveText(['app-e2e-library (1)', 'app-e2e-library / Conan the Barbarian (2)'])
+
+  // One tab stop; arrows move between covers.
+  await page.getByTestId('group').click()
+  await page.getByRole('option', { name: 'No groups' }).click()
+  await grid.getByTestId('cover-card').first().focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(grid.getByTestId('cover-card').nth(1)).toBeFocused()
+  await expect(grid.getByTestId('cover-card').nth(0)).toHaveAttribute('tabindex', '-1')
+  await page.keyboard.press('End')
+  await expect(grid.getByTestId('cover-card').nth(2)).toBeFocused()
+
+  // Read a few pages: Continue reading on Home, and the In progress filter.
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('position')).toHaveText('Page 1 of 11', { timeout: 20_000 })
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.waitForTimeout(600)
+  await page.goto('/')
+  await expect(page.getByRole('list', { name: 'Continue reading' }).getByTestId('cover-card')).toHaveText([/Conan the Barbarian #1.*Page 3 of 11/])
+  await expect(page.getByTestId('unread-link')).toHaveText('2 unread comics')
+  await page.getByTestId('unread-link').click()
+  await expect(page.getByRole('grid', { name: 'All comics' }).getByTestId('cover-card')).toHaveCount(2)
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const props = defineProps<{ issue: IssueCard }>()
+const props = defineProps<{ issue: IssueCard, tabindex?: number }>()
 const cat = useCatalog()
 const img = ref<string | null>(null)
 const el = ref<HTMLElement>()
@@ -29,7 +29,7 @@ const percent = computed(() => {
 <template>
   <div ref="el">
   <NuxtLink
-    :to="`/read/${issue.id}`"
+    :to="`/read/${issue.id}`" :tabindex="tabindex"
     class="group block rounded-md p-1.5 outline-offset-2 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
     data-testid="cover-card"
   >
@@ -40,11 +40,13 @@ const percent = computed(() => {
         <div class="h-full bg-primary" :style="{ width: `${percent}%` }" />
       </div>
     </div>
-    <p class="mt-1.5 line-clamp-2 text-sm font-medium leading-snug">{{ name }}</p>
-    <p class="text-xs text-muted">
-      {{ progress }}
-      <span v-if="issue.title && issue.series" class="block truncate">{{ issue.title }}</span>
-    </p>
+    <div class="mt-1.5 h-[4.25rem] overflow-hidden">
+      <p class="line-clamp-2 text-sm font-medium leading-snug">{{ name }}</p>
+      <p class="text-xs text-muted">
+        {{ progress }}
+        <span v-if="issue.title && issue.series" class="block truncate">{{ issue.title }}</span>
+      </p>
+    </div>
   </NuxtLink>
   </div>
 </template>

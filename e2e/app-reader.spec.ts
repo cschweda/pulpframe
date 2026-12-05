@@ -9,6 +9,7 @@ test('read a comic: keys, clicks, spreads, overview, progress and resume', async
   await makeLibrary(page)
   await page.goto('/')
   await page.getByTestId('empty-home').getByRole('button', { name: 'Add a library…' }).click()
+  await expect(page).toHaveURL(/\/libraries\//)
   await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
 
   // Open Conan #1 (the 11-page colour-test CBZ).

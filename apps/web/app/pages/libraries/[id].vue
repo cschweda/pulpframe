@@ -72,7 +72,7 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
         </template>
       </UAlert>
       <p v-if="!issues.length && !scanningThis" class="py-12 text-center text-muted">No comics found in this folder yet.</p>
-      <CoverGrid :issues="issues" :label="`Comics in ${lib.ref.name}`" />
+      <ComicBrowser v-if="issues.length" :issues="issues" :label="`Comics in ${lib.ref.name}`" />
     </template>
 
     <UModal v-model:open="renaming" title="Rename library">

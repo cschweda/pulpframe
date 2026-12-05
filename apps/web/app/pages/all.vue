@@ -7,12 +7,12 @@ async function load() {
   issues.value = s ? await queryIssues(s) : []
 }
 watch(cat.version, load, { immediate: true })
+const names = computed(() => new Map(cat.libraries.value.map(l => [l.ref.id, l.ref.name])))
 </script>
 
 <template>
   <AppPanel title="All comics">
     <h1 class="sr-only">All comics</h1>
-    <p class="mb-3 text-sm text-muted" data-testid="count">{{ issues.length }} comics</p>
-    <CoverGrid :issues="issues" label="All comics" />
+    <ComicBrowser :issues="issues" label="All comics" :library-names="names" />
   </AppPanel>
 </template>

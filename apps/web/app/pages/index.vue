@@ -2,10 +2,18 @@
 useHead({ title: 'Home · PulpFrame' })
 const cat = useCatalog()
 const recent = ref<IssueCard[]>([])
+const reading = ref<IssueCard[]>([])
+const unread = ref(0)
 
 async function load() {
   const s = cat.store()
-  recent.value = s ? await queryIssues(s, '1', [], 'i.added_at DESC, i.id DESC', 24) : []
+  if (!s) return
+  ;[recent.value, reading.value] = await Promise.all([
+    queryIssues(s, '1', [], 'i.added_at DESC, i.id DESC', 12),
+    // Started, not finished, most recently read first.
+    queryIssues(s, 'p.page_index > 0 AND p.finished = 0', [], 'p.updated_at DESC', 12),
+  ])
+  unread.value = (await s.query<{ n: number }>(`SELECT count(*) AS n FROM issue i LEFT JOIN progress p ON p.fingerprint = i.fingerprint WHERE p.fingerprint IS NULL OR (p.page_index = 0 AND p.finished = 0)`))[0]?.n ?? 0
 }
 watch(cat.version, load, { immediate: true })
 
@@ -34,10 +42,17 @@ async function add() {
     </div>
     <template v-else>
       <h1 class="sr-only">Home</h1>
-      <section v-if="recent.length" aria-labelledby="recent-heading">
+      <section v-if="reading.length" aria-labelledby="reading-heading" class="mb-8">
+        <h2 id="reading-heading" class="mb-3 text-lg font-semibold">Continue reading</h2>
+        <CoverGrid :issues="reading" label="Continue reading" />
+      </section>
+      <section v-if="recent.length" aria-labelledby="recent-heading" class="mb-8">
         <h2 id="recent-heading" class="mb-3 text-lg font-semibold">Recently added</h2>
         <CoverGrid :issues="recent" label="Recently added" />
       </section>
+      <p v-if="unread" class="text-sm">
+        <NuxtLink to="/all?show=unread&group=none" class="text-primary underline" data-testid="unread-link">{{ unread }} unread {{ unread === 1 ? 'comic' : 'comics' }}</NuxtLink>
+      </p>
     </template>
   </AppPanel>
 </template>
