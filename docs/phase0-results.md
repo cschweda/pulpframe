@@ -4,6 +4,8 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 
 **Environment:** macOS (Apple silicon), Node 24.22, pnpm 12.23, Nuxt 4.7.1, Nuxt UI 4.13.1, Vite 8.4, Vue 3.5, TypeScript 6.0 (7.0 shipped the day the spike started; not adopted yet), Vitest 5.1.2, Playwright 1.65.2 (Chromium).
 
+**Verdict: Go for Phase 1.** Every hard part works in Chromium: a connected folder that survives reloads, CBZ/CBR/CB7 and image PDFs read in a worker (solid archives through an OPFS page cache), original-bytes display with colour profiles honoured, SQLite in OPFS with one owning tab, fingerprints that survive renames, moves and tagging, and a panel detector at 7 of 7 grid pages on (draft-labelled) public-domain pages. Still open, and needing the author: check the draft panel labels and label some of their own pages (§7b–d), the manual Chrome checks for goal 1, a look at `/color` on a P3 screen, and a solid RAR or RAR5 sample.
+
 | Goal | Status | Go / no-go |
 |---|---|---|
 | Setup | Done | — |
