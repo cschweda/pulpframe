@@ -1,0 +1,20 @@
+{
+  "name": "pulpframe",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "dev": "pnpm --filter @pulpframe/web dev",
+    "generate": "pnpm --filter @pulpframe/web generate",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "typecheck": "pnpm --filter @pulpframe/web typecheck",
+    "fixtures": "bash scripts/fetch-fixtures.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "vitest": "^5.1.2"
+  }
+}

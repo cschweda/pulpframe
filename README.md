@@ -29,6 +29,21 @@ The droplet also runs a few small services around the reader:
 - [Design document](docs/design.md)
 - [Claude Code kickoff prompt — Phase 0 spike](docs/kickoff-prompt.md)
 
+## Development
+
+Needs Node 24+, pnpm 12+ and, for the test comics, 7-Zip (`brew install sevenzip`).
+
+```bash
+pnpm install
+pnpm fixtures                          # download public-domain test comics (~450 MB, not committed)
+bash scripts/extract-label-pages.sh    # pages for the panel-detector test set
+pnpm dev                               # http://localhost:3000 (desktop Chrome or Edge)
+pnpm test                              # unit tests (Vitest)
+pnpm test:e2e                          # browser tests (Playwright)
+```
+
+Your own copyrighted test comics go in `local-comics/`, which git ignores.
+
 ## Branding
 
 The social-sharing image lives in `public/og-image.jpg`. Its source is `design/og-image.html`; re-render it with `python design/render-og.py`. Fonts in `design/fonts/` (Anton, Alfa Slab One, Space Grotesk, Oswald) are under the SIL Open Font License; see the `OFL-*.txt` files.

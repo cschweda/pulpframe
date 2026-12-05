@@ -6,3 +6,8 @@ dist/
 .vscode/
 design/og-image.png
 local-comics/
+fixtures/comics/*
+!fixtures/comics/SOURCES.md
+fixtures/pages/
+test-results/
+playwright-report/
