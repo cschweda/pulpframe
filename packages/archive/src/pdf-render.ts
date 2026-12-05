@@ -1,0 +1,72 @@
+/**
+ * Fallback for PDF pages that aren't a single JPEG: pdf.js 6. Parsing runs in
+ * pdf.js's worker and painting in its renderer worker (OffscreenCanvas), so
+ * the main thread only coordinates. The file is read lazily in ranges through
+ * File.slice, never loaded whole.
+ *
+ * pdf.js needs its wasm decoders (JPEG 2000, JBIG2), CMaps and standard fonts
+ * served as static files; `assetsBase` is where the app serves them.
+ */
+import { GlobalWorkerOptions, PDFDataRangeTransport, getDocument, type PDFDocumentProxy } from 'pdfjs-dist'
+import rendererSrc from 'pdfjs-dist/build/pdf.renderer.min.mjs?url'
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+
+GlobalWorkerOptions.workerSrc = workerSrc
+GlobalWorkerOptions.rendererSrc = rendererSrc
+
+class FileRangeTransport extends PDFDataRangeTransport {
+  constructor(private file: Blob) {
+    super(file.size, new Uint8Array(0))
+  }
+
+  override requestDataRange(begin: number, end: number) {
+    void this.file.slice(begin, end).arrayBuffer().then(b => this.onDataRange(begin, new Uint8Array(b)))
+  }
+}
+
+export interface RenderResult {
+  ms: number
+  width: number
+  height: number
+}
+
+export class PdfRenderer {
+  private doc: Promise<PDFDocumentProxy>
+  private task: ReturnType<typeof getDocument>
+
+  constructor(file: Blob, assetsBase: string, workerRendering = true) {
+    this.task = getDocument({
+      disableWorkerRendering: !workerRendering,
+      range: new FileRangeTransport(file),
+      disableAutoFetch: true,
+      disableStream: true,
+      cMapUrl: `${assetsBase}cmaps/`,
+      standardFontDataUrl: `${assetsBase}standard_fonts/`,
+      wasmUrl: `${assetsBase}wasm/`,
+    })
+    this.doc = this.task.promise
+  }
+
+  /**
+   * Draw page `index` (from 0) into a fresh canvas, `cssWidth` CSS pixels wide
+   * at the screen's pixel density. The canvas can only be drawn once (it is
+   * handed to the renderer worker); use a new one for each render.
+   */
+  async render(index: number, canvas: HTMLCanvasElement, cssWidth: number): Promise<RenderResult> {
+    const t0 = performance.now()
+    const doc = await this.doc
+    const page = await doc.getPage(index + 1)
+    const base = page.getViewport({ scale: 1 })
+    const scale = (cssWidth * (globalThis.devicePixelRatio || 1)) / base.width
+    const viewport = page.getViewport({ scale })
+    canvas.width = Math.floor(viewport.width)
+    canvas.height = Math.floor(viewport.height)
+    await page.render({ canvas, viewport }).promise
+    page.cleanup()
+    return { ms: performance.now() - t0, width: canvas.width, height: canvas.height }
+  }
+
+  async destroy() {
+    await this.task.destroy()
+  }
+}

@@ -3,7 +3,7 @@ const goals = [
   { n: '7a', title: 'Panel labelling tool', to: '/label', ready: true, note: 'Draw the correct panels for the detector test set.' },
   { n: '1', title: 'Folder access', to: '/library', ready: true, note: 'Pick a folder, keep the connection, list comics.' },
   { n: '2', title: 'Archive reading', to: '/archive', ready: true, note: 'CBZ, CBR, CB7 in a worker; solid archives; 300 MB benchmark.' },
-  { n: '3', title: 'PDF pages', to: null, ready: false, note: 'Embedded JPEG extraction, pdf.js fallback.' },
+  { n: '3', title: 'PDF pages', to: '/archive', ready: true, note: 'Embedded JPEG extraction, pdf.js fallback.' },
   { n: '6', title: 'Full-color display', to: null, ready: false, note: 'Original bytes through <img>, colour profiles.' },
   { n: '4', title: 'Local database', to: null, ready: false, note: 'SQLite-WASM in OPFS behind Store; single-tab lock.' },
   { n: '5', title: 'Fingerprinting', to: null, ready: false, note: 'Stable across renames; re-link after tagging.' },

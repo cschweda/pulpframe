@@ -2,18 +2,33 @@
  * Main-thread handle on the archive worker. The only part of
  * @pulpframe/archive the UI imports; nothing here decompresses anything.
  */
+import { PdfRenderer, type RenderResult } from './pdf-render'
 import type { PageResult, Request, Responses, WorkerMessage } from './protocol'
 import type { ExtractProgress, OpenedComic } from './types'
 
 export type { PageResult } from './protocol'
+export type { RenderResult } from './pdf-render'
+
+export interface ComicReaderOptions {
+  /** Where the app serves pdf.js's wasm/, cmaps/ and standard_fonts/ folders. */
+  pdfAssetsBase?: string
+  /** Paint PDF pages in pdf.js's renderer worker (default). false paints on the main thread, for comparison. */
+  pdfWorkerRendering?: boolean
+}
 
 export class ComicReader {
   private worker: Worker
   private nextId = 1
   private pending = new Map<number, { resolve: (v: unknown) => void, reject: (e: Error) => void }>()
   private listeners = new Set<(p: ExtractProgress) => void>()
+  private files = new Map<string, File>()
+  private pdfs = new Map<string, PdfRenderer>()
+  private pdfAssetsBase: string
+  private pdfWorkerRendering: boolean
 
-  constructor() {
+  constructor(options: ComicReaderOptions = {}) {
+    this.pdfAssetsBase = options.pdfAssetsBase ?? '/pdfjs/'
+    this.pdfWorkerRendering = options.pdfWorkerRendering ?? true
     this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'archive' })
     this.worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
       const m = ev.data
@@ -34,9 +49,33 @@ export class ComicReader {
     })
   }
 
-  open(file: File): Promise<OpenedComic> { return this.call({ op: 'open', file }) }
+  async open(file: File): Promise<OpenedComic> {
+    const c = await this.call({ op: 'open', file })
+    this.files.set(c.id, file)
+    return c
+  }
+
   page(id: string, index: number): Promise<PageResult> { return this.call({ op: 'page', id, index }) }
-  close(id: string): Promise<void> { return this.call({ op: 'close', id }) }
+
+  /** Draw a PDF page marked `render` into a fresh canvas (see PdfRenderer.render). */
+  renderPdfPage(id: string, index: number, canvas: HTMLCanvasElement, cssWidth: number): Promise<RenderResult> {
+    let r = this.pdfs.get(id)
+    if (!r) {
+      const file = this.files.get(id)
+      if (!file) throw new Error('This comic is not open')
+      r = new PdfRenderer(file, this.pdfAssetsBase, this.pdfWorkerRendering)
+      this.pdfs.set(id, r)
+    }
+    return r.render(index, canvas, cssWidth)
+  }
+
+  async close(id: string): Promise<void> {
+    this.files.delete(id)
+    const r = this.pdfs.get(id)
+    this.pdfs.delete(id)
+    await r?.destroy()
+    return this.call({ op: 'close', id })
+  }
   clearCache(): Promise<void> { return this.call({ op: 'clearCache' }) }
 
   onProgress(fn: (p: ExtractProgress) => void): () => void {
@@ -44,5 +83,9 @@ export class ComicReader {
     return () => this.listeners.delete(fn)
   }
 
-  terminate() { this.worker.terminate() }
+  terminate() {
+    for (const r of this.pdfs.values()) void r.destroy()
+    this.pdfs.clear()
+    this.worker.terminate()
+  }
 }

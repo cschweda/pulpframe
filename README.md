@@ -38,6 +38,7 @@ pnpm install
 pnpm fixtures                          # download public-domain test comics (~450 MB, not committed)
 bash scripts/extract-label-pages.sh    # pages for the panel-detector test set
 bash scripts/build-bench-archives.sh   # ~300 MB CBZ and solid 7z for the archive benchmark
+python3 -I scripts/build-pdf-fixtures.py  # PDFs with known answers for the PDF fast path
 pnpm dev                               # http://localhost:3000 (desktop Chrome or Edge)
 pnpm test                              # unit tests (Vitest)
 pnpm test:e2e                          # browser tests (Playwright)

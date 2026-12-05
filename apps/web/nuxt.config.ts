@@ -1,3 +1,10 @@
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+
+// pdf.js's decoders (JPEG 2000, JBIG2), CMaps and standard fonts, served from
+// /pdfjs/ by the app itself: no CDN. pdfjs-dist is a dependency of @pulpframe/archive.
+const pdfjsDir = dirname(createRequire(new URL('../../packages/archive/package.json', import.meta.url)).resolve('pdfjs-dist/package.json'))
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   ssr: false,
@@ -10,6 +17,9 @@ export default defineNuxtConfig({
       htmlAttrs: { lang: 'en' },
       title: 'PulpFrame — Phase 0 spike',
     },
+  },
+  nitro: {
+    publicAssets: ['wasm', 'cmaps', 'standard_fonts'].map(d => ({ dir: join(pdfjsDir, d), baseURL: `/pdfjs/${d}`, maxAge: 60 * 60 * 24 * 30 })),
   },
   // The static build has no server, so every icon must be in the client bundle.
   icon: { clientBundle: { scan: true } },

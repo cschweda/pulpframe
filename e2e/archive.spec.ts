@@ -28,7 +28,8 @@ interface Metrics {
   firstPageMs: number | null
   extractMs: number | null
   heapMB: number | null
-  readAll: { pages: number, totalMs: number, avgMs: number, maxMs: number } | null
+  readAll: { pages: number, totalMs: number, avgMs: number, maxMs: number, rendered: number, renderAvgMs: number | null, renderMaxMs: number | null, longTasks: number, longTaskMs: number } | null
+  pdf: { jpegPages: number, renderPages: number, reasons: Record<string, number> } | null
   error: string | null
 }
 
@@ -102,16 +103,53 @@ test.describe('archive reading', () => {
   })
 })
 
+test.describe('PDF pages', () => {
+  const pdfDir = join(comics, 'pdf')
+  test.skip(!existsSync(join(pdfDir, 'Mixed pages.pdf')), 'run python3 -I scripts/build-pdf-fixtures.py first')
+
+  test('shows single-JPEG pages from their own bytes and draws the rest with pdf.js', async ({ page }) => {
+    const errors = watchErrors(page)
+    await page.goto('/archive')
+
+    const jpeg = await openAndRead(page, join(pdfDir, 'Superworld Comics 001 (JPEG pages, object streams).pdf'))
+    expect(jpeg).toMatchObject({ kind: 'pdf', pages: 68, pdf: { jpegPages: 68, renderPages: 0 }, error: null })
+    await expect(page.getByTestId('page-image')).toBeVisible()
+
+    const mixed = await openAndRead(page, join(pdfDir, 'Mixed pages.pdf'))
+    expect(mixed).toMatchObject({ kind: 'pdf', pages: 6, pdf: { jpegPages: 2, renderPages: 4 }, error: null })
+    expect(mixed.readAll?.rendered).toBe(4)
+    await page.locator('body').press('ArrowRight')
+    await expect(page.getByTestId('page-canvas')).toBeVisible()
+    await expect(page.getByTestId('page-image')).toBeHidden()
+
+    expect(errors).toEqual([])
+  })
+
+  test('draws Internet Archive pages (JPEG 2000 + JBIG2 layers)', async ({ page }) => {
+    const ia = join(comics, 'Superworld Comics 001 (Komos, 1940).pdf')
+    test.skip(!existsSync(ia), 'run pnpm fixtures first')
+    const errors = watchErrors(page)
+    await page.goto('/archive')
+    await page.getByTestId('comic-file').setInputFiles(ia)
+    await expect(page.getByTestId('page-canvas')).toBeVisible({ timeout: 60_000 })
+    const m = await metrics(page)
+    expect(m).toMatchObject({ kind: 'pdf', pages: 68, pdf: { jpegPages: 0, renderPages: 68 } })
+    await page.getByTestId('page-canvas').screenshot({ path: 'test-results/pdf-ia-page1.png' })
+    expect(errors).toEqual([])
+  })
+})
+
 test.describe('archive benchmark', () => {
   test.skip(!process.env.BENCH, 'set BENCH=1 to run')
   test.setTimeout(30 * 60_000)
 
   test('times every test comic', async ({ page }) => {
     const files = [
-      ...readdirSync(comics).filter(f => /\.(cbz|cbr|cb7)$/i.test(f)).map(f => join(comics, f)),
+      ...readdirSync(comics).filter(f => /\.(cbz|cbr|cb7|pdf)$/i.test(f)).map(f => join(comics, f)),
+      ...(existsSync(join(comics, 'pdf')) ? readdirSync(join(comics, 'pdf')).filter(f => f.endsWith('.pdf')).map(f => join(comics, 'pdf', f)) : []),
       ...(existsSync(join(comics, 'bench')) ? readdirSync(join(comics, 'bench')).map(f => join(comics, 'bench', f)) : []),
       ...(existsSync(join(root, 'local-comics/issues'))
-        ? readdirSync(join(root, 'local-comics/issues')).filter(f => /\.(cbz|cbr|cb7)$/i.test(f)).map(f => join(root, 'local-comics/issues', f))
+        ? readdirSync(join(root, 'local-comics/issues')).filter(f => /\.(cbz|cbr|cb7|pdf)$/i.test(f)).map(f => join(root, 'local-comics/issues', f))
         : []),
     ]
     await page.goto('/archive')
@@ -119,15 +157,28 @@ test.describe('archive benchmark', () => {
     const rows: Array<Metrics & { pass: 'first' | 'cached' }> = []
     for (const f of files) {
       rows.push({ ...await openAndRead(page, f, 10 * 60_000), pass: 'first' })
-      if (!/\.cbz$/i.test(f)) rows.push({ ...await openAndRead(page, f, 10 * 60_000), pass: 'cached' })
+      if (/\.(cbr|cb7)$/i.test(f)) rows.push({ ...await openAndRead(page, f, 10 * 60_000), pass: 'cached' })
     }
     mkdirSync(join(root, 'test-results'), { recursive: true })
     writeFileSync(join(root, 'test-results/archive-bench.json'), JSON.stringify(rows, null, 2))
     console.table(rows.map(r => ({
       file: r.file.slice(0, 44), pass: r.pass, MB: r.sizeMB, kind: r.kind, pages: r.pages, listMs: r.listMs,
       firstPageMs: r.firstPageMs, extractS: r.extractMs === null ? null : r.extractMs / 1000,
-      heapMB: r.heapMB, everyPageS: r.readAll ? r.readAll.totalMs / 1000 : null, maxPageMs: r.readAll?.maxMs, error: r.error,
+      heapMB: r.heapMB, everyPageS: r.readAll ? r.readAll.totalMs / 1000 : null, maxPageMs: r.readAll?.maxMs,
+      pdfJpeg: r.pdf?.jpegPages, drawn: r.readAll?.rendered || undefined, drawAvgMs: r.readAll?.renderAvgMs ?? undefined,
+      longTasks: r.readAll?.rendered ? r.readAll.longTasks : undefined, error: r.error,
     })))
     for (const r of rows) expect(r.error, r.file).toBeNull()
+
+    // pdf.js painting: renderer worker (above) vs main thread, on the Internet Archive scan.
+    const ia = join(comics, 'Superworld Comics 001 (Komos, 1940).pdf')
+    if (existsSync(ia)) {
+      await page.goto('/archive?pdf-main-thread')
+      const main = await openAndRead(page, ia, 10 * 60_000)
+      const worker = rows.find(r => r.file === 'Superworld Comics 001 (Komos, 1940).pdf')
+      const cmp = { worker: worker?.readAll, mainThread: main.readAll }
+      writeFileSync(join(root, 'test-results/pdf-render-compare.json'), JSON.stringify(cmp, null, 2))
+      console.log('pdf.js painting, worker vs main thread:', JSON.stringify(cmp))
+    }
   })
 })

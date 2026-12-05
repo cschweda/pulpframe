@@ -8,6 +8,7 @@ import { libarchiveWasm, type LibarchiveWasm } from 'libarchive-wasm'
 import wasmUrl from 'libarchive-wasm/dist/libarchive.wasm?url'
 import { MemoryArchive } from './memory-archive'
 import { PageCache, cacheKey, clearPageCache } from './page-cache'
+import { planPdf } from './pdf-plan'
 import { findComicInfo, orderPages, pageType } from './pages'
 import type { PageResult, Request, WorkerMessage } from './protocol'
 import { kindFromExtension, sameFamily, sniffFile } from './sniff'
@@ -19,6 +20,7 @@ declare const self: DedicatedWorkerGlobalScope
 interface Waiter { resolve: () => void }
 
 interface ZipComic { kind: 'zip', zip: ZipArchive, pages: PageRef[] }
+interface PdfComic { kind: 'pdf', file: File, pages: PageRef[], slices: Map<number, { offset: number, length: number }> }
 interface LibComic {
   kind: 'lib'
   pages: PageRef[]
@@ -30,7 +32,7 @@ interface LibComic {
   cancelled: boolean
 }
 
-const comics = new Map<string, ZipComic | LibComic>()
+const comics = new Map<string, ZipComic | LibComic | PdfComic>()
 let lib: Promise<LibarchiveWasm> | null = null
 const getLib = () => (lib ??= libarchiveWasm({ locateFile: () => wasmUrl }))
 
@@ -48,10 +50,27 @@ async function open(file: File): Promise<OpenedComic> {
   const kind = await sniffFile(file)
   const sniffMs = performance.now() - t0
   if (!kind) throw new Error(`“${file.name}” isn't a ZIP, RAR, 7z or PDF file`)
-  if (kind === 'pdf') throw new Error('PDF comics are handled by the PDF reader (goal 3)')
   const expected = kindFromExtension(file.name)
   const misnamed = !!expected && !sameFamily(kind, expected)
   const id = crypto.randomUUID()
+
+  if (kind === 'pdf') {
+    const plan = await planPdf(file)
+    if (!plan.pages.length) throw new Error('This PDF has no pages')
+    const slices = new Map<number, { offset: number, length: number }>()
+    const pages: PageRef[] = plan.pages.map((p) => {
+      if (p.kind === 'jpeg') {
+        slices.set(p.index, { offset: p.offset!, length: p.length! })
+        return { index: p.index, path: `page ${p.index + 1}`, size: p.length!, type: 'image/jpeg' }
+      }
+      return { index: p.index, path: `page ${p.index + 1}`, size: 0, type: 'application/pdf', render: true, reason: p.reason }
+    })
+    comics.set(id, { kind: 'pdf', file, pages, slices })
+    return {
+      id, kind, pages, misnamed, comicInfoPath: null, strategy: 'pdf', fromCache: false,
+      timings: { sniffMs, listMs: performance.now() - t0 - sniffMs },
+    }
+  }
 
   if (kind === 'zip') {
     const zip = new ZipArchive(file)
@@ -147,6 +166,13 @@ async function page(id: string, index: number): Promise<PageResult> {
   if (!comic) throw new Error('This comic is not open')
   const p = comic.pages[index]
   if (!p) throw new Error(`No page ${index + 1}`)
+  if (comic.kind === 'pdf') {
+    const slice = comic.slices.get(index)
+    if (!slice) throw new Error(`Page ${index + 1} needs rendering`)
+    // The JPEG's own bytes, straight from the file: nothing decoded or copied.
+    const blob = comic.file.slice(slice.offset, slice.offset + slice.length, 'image/jpeg')
+    return { blob, ms: performance.now() - t0, from: 'pdf-jpeg', waited: false }
+  }
   if (comic.kind === 'zip') {
     const blob = await comic.zip.read(p.path, p.type)
     return { blob, ms: performance.now() - t0, from: 'zip', waited: false }
@@ -172,7 +198,7 @@ async function close(id: string) {
   comics.delete(id)
   if (!comic) return
   if (comic.kind === 'zip') await comic.zip.close()
-  else comic.cancelled = true
+  else if (comic.kind === 'lib') comic.cancelled = true
 }
 
 self.onmessage = async (ev: MessageEvent<Request & { reqId: number }>) => {

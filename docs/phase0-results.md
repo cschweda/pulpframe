@@ -10,7 +10,7 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 | 7a Labelling tool | Done | Go |
 | 1 Folder access | Done (needs a manual check in real Chrome) | Go |
 | 2 Archive reading | Done (solid RAR and RAR5 untested: no sample) | Go |
-| 3 PDF pages | — | — |
+| 3 PDF pages | Done | Go |
 | 6 Full-color display | — | — |
 | 4 Local database | — | — |
 | 5 Fingerprinting | — | — |
@@ -72,6 +72,26 @@ A cached or random-access page comes back in about 15 ms (the floor is the worke
 - **Hostile archives:** a page's declared size is never trusted. Reads go in bounded 8 MB chunks, allocations are checked, and any page over 256 MB unpacked is refused (CBZ and RAR/7z alike). Tested with a 300 MB page of zeros that compresses to under 1 MB.
 - Fixed along the way: choosing the same file twice in a file input fires no `change` event, so the input is cleared after each pick.
 
+## 3: PDF pages — Go
+
+- **Fast path, our own code** (`packages/archive/src/pdf-plan.ts`, ~590 lines, no dependency): pdf.js can't return an image's original bytes (it decodes them), so a small lazy PDF reader runs in the archive worker. It reads the xref data (classic tables, xref streams, object streams, incremental updates, FlateDecode with PNG predictors), the page tree, each page's content stream and image dictionary, and never the images. A page qualifies when its content does nothing but draw one DCT (JPEG) image over the whole page: no text, paths, masks, Decode arrays, rotation, crop or CMYK. Such a page is served as `file.slice(offset, length)`: the JPEG's original bytes straight from disk, nothing decoded or copied. Anything unexpected makes a page fall back, never an error.
+- **Fallback:** `pdfjs-dist` 6.5.438 (Apache-2.0). pdf.js 6 parses in its worker and paints in a second "renderer" worker (OffscreenCanvas). It reads the file lazily through a range transport backed by `File.slice`. Its wasm decoders (JPEG 2000, JBIG2), CMaps and standard fonts are served from `/pdfjs/` by the app itself, with no CDN.
+- **Finding: Internet Archive PDFs never qualify.** Their pages are "mixed raster content": a JPEG 2000 background, a JPEG 2000 foreground and a JBIG2 mask. Chrome can't show JPEG 2000, so every page goes through pdf.js. The fast path pays off for PDFs made by img2pdf, scanner apps and "combine images" tools.
+- **Test files** (`scripts/build-pdf-fixtures.py`, standard library plus optional qpdf): a JPEG-per-page PDF built from the Superworld CBZ; the same through `qpdf --object-streams=generate`; and "Mixed pages.pdf" with a known answer for each page (full JPEG; JPEG plus text; vector; rotated page; inset image; full JPEG through marked content and a clip). Vitest checks the classification and that the bytes served are identical to the CBZ's JPEGs.
+
+| PDF | Size | Pages | Plan | First page | Every page |
+|---|---|---|---|---|---|
+| Superworld, one JPEG per page (xref table) | 134 MB | 68 (all JPEG) | 37 ms | 91 ms | 19 ms |
+| Same, object streams + xref stream | 134 MB | 68 (all JPEG) | 43 ms | 97 ms | 19 ms |
+| Mixed pages | 7.6 MB | 2 JPEG, 4 drawn | 8 ms | 81 ms | 0.29 s |
+| Superworld, Internet Archive (MRC) | 26 MB | 68 drawn | 68 ms | 670 ms | 15.4 s (226 ms a page, max 594) |
+
+Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cost grows with page count, not file size.
+
+- **Main thread:** no long tasks (>50 ms) while drawing the 68 Internet Archive pages, with pdf.js's renderer worker or without it (`/archive?pdf-main-thread`; worker lists confirmed which mode ran). For these scans nearly all the time is JPEG 2000/JBIG2 decoding, which happens in pdf.js's parsing worker either way, and main-thread painting is split into short slices. Heavy vector art (digital-first comics) is untested: no sample.
+- **Size:** pdf.js adds ~3.8 MB to the static build (workers ~1.6 MB, wasm 1.4 MB, CMaps 1.6 MB, fonts 0.8 MB), fetched only when a PDF page needs drawing. The build is 7.6 MB in total.
+- **Not handled yet:** drawn pages are on a canvas, not an image, so the panel detector and the guided view need a way to get pixels (render to an `ImageBitmap` at a known scale). Password-protected PDFs fall back to pdf.js, which will need a password prompt.
+
 ## Recommended design.md changes (so far)
 
 1. **§11 `LibrarySource`** needs `list()`, `access()` (check without prompting), `reconnect(refs[])` taking several libraries at once, and `remove()`, in addition to `pickLibrary`, `walk` and `open`. `reconnect(ref)` on one library doesn't fit the single "Reconnect libraries" banner in §6.
@@ -82,3 +102,5 @@ A cached or random-access page comes back in about 15 ms (the floor is the worke
 6. **§8 / §12 memory:** restart the archive worker after a large RAR/7z is closed (e.g. heap over 512 MB and no extraction running), because WebAssembly memory never shrinks. Document the ~1.9 GB limit for CBR/CB7 on the web; the desktop app can use native libarchive.
 7. **§8 cache key:** the spike keys the page cache by name, size and modified time; switch to the fingerprint from goal 5 so renamed files keep their cache. The ~2 GB cap and eviction (§14 decision 4) still need building.
 8. **§12 risks:** solid RAR and RAR5 remain unverified; ask early users for samples before Phase 1 ends.
+9. **§8 PDF:** keep the single-JPEG fast path (cheap, exact), but don't count on it: Internet Archive PDFs are layered JPEG 2000 + JBIG2 and always need pdf.js. Use pdf.js 6 with its renderer worker; at ~0.2–0.6 s a page, pre-render the next page while the current one is read.
+10. **§7.2 / §8:** drawn PDF pages need a pixel source for panel detection (an `ImageBitmap` at a fixed scale) as well as a canvas for display.

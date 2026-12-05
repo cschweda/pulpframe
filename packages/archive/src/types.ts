@@ -8,6 +8,10 @@ export interface PageRef {
   /** Uncompressed bytes, when the archive says. */
   size: number
   type: string
+  /** PDF pages that aren't a single JPEG: draw with pdf.js (ComicReader.renderPdfPage). */
+  render?: boolean
+  /** Why a PDF page needs rendering. */
+  reason?: string
 }
 
 export interface OpenedComic {
@@ -18,7 +22,7 @@ export interface OpenedComic {
   /** True when the extension promised a different format (e.g. a ZIP named .cbr). */
   misnamed: boolean
   /** Where pages come from: random access into the file, or extracted once to the cache. */
-  strategy: 'random-access' | 'extract-once'
+  strategy: 'random-access' | 'extract-once' | 'pdf'
   fromCache: boolean
   timings: { sniffMs: number, listMs: number }
 }

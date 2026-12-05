@@ -11,6 +11,7 @@
   "dependencies": {
     "@pulpframe/core": "workspace:*",
     "@zip.js/zip.js": "2.25.1",
-    "libarchive-wasm": "1.2.0"
+    "libarchive-wasm": "1.2.0",
+    "pdfjs-dist": "6.5.438"
   }
 }

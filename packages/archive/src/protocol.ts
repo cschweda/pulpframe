@@ -9,7 +9,7 @@ export type Request =
 export interface PageResult {
   blob: Blob
   ms: number
-  from: 'zip' | 'cache' | 'memory'
+  from: 'zip' | 'cache' | 'memory' | 'pdf-jpeg'
   /** Waited for the background extraction to reach this page. */
   waited: boolean
 }
