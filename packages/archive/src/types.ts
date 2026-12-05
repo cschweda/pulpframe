@@ -1,3 +1,4 @@
+import type { CollectionItem } from './collection'
 import type { ArchiveKind } from './sniff'
 
 export interface PageRef {
@@ -25,7 +26,30 @@ export interface OpenedComic {
   strategy: 'random-access' | 'extract-once' | 'pdf'
   fromCache: boolean
   timings: { sniffMs: number, listMs: number }
+  /** Set when the comic came from inside a collection ZIP. */
+  nested?: {
+    /** The collection and the path inside it. */
+    collection: string
+    path: string
+    /** slice: stored uncompressed, read in place. unpacked: unpacked to disk now. reused: unpacked earlier. images: a folder of pages. */
+    how: 'slice' | 'unpacked' | 'reused' | 'images'
+    ms: number
+    /** The comic's bytes, so the page can hand them to pdf.js. */
+    source: Blob
+  }
 }
+
+/** A ZIP of comics: browse its items and open one with ComicReader.openItem. */
+export interface OpenedCollection {
+  id: string
+  kind: 'collection'
+  name: string
+  items: CollectionItem[]
+  misnamed: boolean
+  timings: { sniffMs: number, listMs: number }
+}
+
+export type Opened = OpenedComic | OpenedCollection
 
 export interface ExtractProgress {
   id: string

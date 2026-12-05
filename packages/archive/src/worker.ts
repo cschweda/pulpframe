@@ -6,21 +6,33 @@
  */
 import { libarchiveWasm, type LibarchiveWasm } from 'libarchive-wasm'
 import wasmUrl from 'libarchive-wasm/dist/libarchive.wasm?url'
+import { findCollection, pagesInFolder, type CollectionItem } from './collection'
 import { MemoryArchive } from './memory-archive'
+import { MAX_NESTED_BYTES, clearUnpacked, unpacked } from './nested-store'
 import { PageCache, cacheKey, clearPageCache } from './page-cache'
 import { JPEG_HEAD_BYTES, withIcc } from './jpeg-icc'
 import { planPdf } from './pdf-plan'
 import { findComicInfo, orderPages, pageType } from './pages'
 import type { PageResult, Request, WorkerMessage } from './protocol'
 import { kindFromExtension, sameFamily, sniffFile } from './sniff'
-import type { OpenedComic, PageRef } from './types'
+import type { Opened, OpenedComic, PageRef } from './types'
 import { ZipArchive } from './zip-archive'
 
 declare const self: DedicatedWorkerGlobalScope
 
 interface Waiter { resolve: () => void }
 
-interface ZipComic { kind: 'zip', zip: ZipArchive, pages: PageRef[] }
+/** `shared`: a folder of pages inside a collection, read through the collection's own reader. */
+interface ZipComic { kind: 'zip', zip: ZipArchive, pages: PageRef[], shared?: boolean }
+interface Collection {
+  kind: 'collection'
+  zip: ZipArchive
+  name: string
+  /** Name, size and date of the collection, so comics unpacked from it can be reused. */
+  key: string
+  items: CollectionItem[]
+  entries: Array<{ path: string, size: number }>
+}
 interface PdfComic { kind: 'pdf', file: File, pages: PageRef[], slices: Map<number, { offset: number, length: number, icc?: Uint8Array }> }
 interface LibComic {
   kind: 'lib'
@@ -33,7 +45,7 @@ interface LibComic {
   cancelled: boolean
 }
 
-const comics = new Map<string, ZipComic | LibComic | PdfComic>()
+const comics = new Map<string, ZipComic | LibComic | PdfComic | Collection>()
 let lib: Promise<LibarchiveWasm> | null = null
 const getLib = () => (lib ??= libarchiveWasm({ locateFile: () => wasmUrl }))
 
@@ -46,7 +58,7 @@ const yieldToMessages = () => new Promise<void>(r => {
   ch.port2.postMessage(null)
 })
 
-async function open(file: File): Promise<OpenedComic> {
+async function open(file: File): Promise<Opened> {
   const t0 = performance.now()
   const kind = await sniffFile(file)
   const sniffMs = performance.now() - t0
@@ -76,6 +88,12 @@ async function open(file: File): Promise<OpenedComic> {
   if (kind === 'zip') {
     const zip = new ZipArchive(file)
     const list = await zip.list()
+    // A ZIP of comics rather than a comic: list them, open one on request.
+    const items = findCollection(list)
+    if (items) {
+      comics.set(id, { kind: 'collection', zip, name: file.name, key: await cacheKey(file), items, entries: list })
+      return { id, kind: 'collection', name: file.name, items, misnamed, timings: { sniffMs, listMs: performance.now() - t0 - sniffMs } }
+    }
     const pages = toPages(list)
     if (!pages.length) throw new Error('No pages (images) found in this archive')
     comics.set(id, { kind: 'zip', zip, pages })
@@ -117,6 +135,42 @@ async function open(file: File): Promise<OpenedComic> {
     id, kind, pages, misnamed, comicInfoPath: findComicInfo(all.map(e => e.path)),
     strategy: 'extract-once', fromCache: false, timings: { sniffMs, listMs },
   }
+}
+
+/** Open one comic inside a collection: a comic file (any format, even another collection) or a folder of pages. */
+async function openItem(id: string, path: string): Promise<Opened> {
+  const t0 = performance.now()
+  const col = comics.get(id)
+  if (col?.kind !== 'collection') throw new Error('This collection is not open')
+  const item = col.items.find(i => i.path === path)
+  if (!item) throw new Error(`No "${path}" in this collection`)
+
+  if (item.kind === 'images') {
+    const pages = pagesInFolder(col.entries, item.path).map((e, index) => ({ index, path: e.path, size: e.size, type: pageType(e.path)! }))
+    const cid = crypto.randomUUID()
+    comics.set(cid, { kind: 'zip', zip: col.zip, pages, shared: true })
+    const ms = performance.now() - t0
+    return {
+      id: cid, kind: 'zip', pages, misnamed: false, comicInfoPath: null, strategy: 'random-access', fromCache: false,
+      timings: { sniffMs: 0, listMs: ms }, nested: { collection: col.name, path, how: 'images', ms, source: col.zip.file },
+    }
+  }
+
+  // Stored uncompressed (usual for comics, which don't compress): read in place.
+  let blob = await col.zip.slice(path)
+  let how: 'slice' | 'unpacked' | 'reused' = 'slice'
+  if (!blob) {
+    const key = await cacheKey(new File([], `${col.key}\u0000${path}`, { lastModified: col.zip.mtime(path) }))
+    const r = await unpacked(key, col.zip.size(path), w => col.zip.extract(path, w, MAX_NESTED_BYTES))
+    blob = r.blob
+    how = r.reused ? 'reused' : 'unpacked'
+  }
+  const ms = performance.now() - t0
+  // A File again (no copy), so the comic opens exactly like one picked from disk.
+  const file = new File([blob], item.name, { lastModified: col.zip.mtime(path) })
+  const opened = await open(file)
+  if (opened.kind === 'collection') return opened
+  return { ...opened, nested: { collection: col.name, path, how, ms, source: file } }
 }
 
 function toPages(list: Array<{ path: string, size: number }>): PageRef[] {
@@ -165,6 +219,7 @@ async function page(id: string, index: number): Promise<PageResult> {
   const t0 = performance.now()
   const comic = comics.get(id)
   if (!comic) throw new Error('This comic is not open')
+  if (comic.kind === 'collection') throw new Error('A collection has no pages; open one of its comics')
   const p = comic.pages[index]
   if (!p) throw new Error(`No page ${index + 1}`)
   if (comic.kind === 'pdf') {
@@ -206,7 +261,7 @@ async function close(id: string) {
   const comic = comics.get(id)
   comics.delete(id)
   if (!comic) return
-  if (comic.kind === 'zip') await comic.zip.close()
+  if (comic.kind === 'collection' || (comic.kind === 'zip' && !comic.shared)) await comic.zip.close()
   else if (comic.kind === 'lib') comic.cancelled = true
 }
 
@@ -216,9 +271,10 @@ self.onmessage = async (ev: MessageEvent<Request & { reqId: number }>) => {
     let result: unknown
     switch (req.op) {
       case 'open': result = await open(req.file); break
+      case 'openItem': result = await openItem(req.id, req.path); break
       case 'page': result = await page(req.id, req.index); break
       case 'close': result = await close(req.id); break
-      case 'clearCache': result = await clearPageCache(); break
+      case 'clearCache': result = await Promise.all([clearPageCache(), clearUnpacked()]); break
     }
     post({ type: 'reply', reqId, ok: true, result })
   } catch (e) {

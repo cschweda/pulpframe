@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ExtractProgress, OpenedComic } from '@pulpframe/archive'
+import { browse, type CollectionItem, type ExtractProgress, type Opened, type OpenedCollection, type OpenedComic } from '@pulpframe/archive'
 import { ComicReader, canShowJpegXl } from '@pulpframe/archive/client'
 
 useHead({ title: 'Archive reading · PulpFrame spike' })
@@ -35,6 +35,8 @@ interface Metrics {
   } | null
   /** PDF only: pages shown from their own JPEG vs drawn by pdf.js, and why. */
   pdf: { jpegPages: number, renderPages: number, reasons: Record<string, number> } | null
+  /** Inside a collection: how the comic was got out of the ZIP, and how long it took. */
+  nested: { how: string, ms: number } | null
   error: string | null
 }
 
@@ -55,6 +57,14 @@ const message = ref('')
 let t0 = 0
 let firstShown = false
 let run = 0
+
+/** Collections being browsed: the ZIP picked, then any ZIP of comics opened inside it. */
+const stack = shallowRef<OpenedCollection[]>([])
+const folder = ref('')
+const query = ref('')
+const current = computed(() => stack.value.at(-1) ?? null)
+const listing = computed(() => current.value ? browse(current.value.items, folder.value, query.value) : null)
+const crumbs = computed(() => folder.value ? folder.value.split('/').map((name, i, all) => ({ name, path: all.slice(0, i + 1).join('/') })) : [])
 
 onMounted(() => {
   // ?pdf-main-thread compares pdf.js painting on the main thread with its renderer worker.
@@ -81,22 +91,41 @@ async function onFile(ev: Event) {
   const file = input.files?.[0]
   input.value = '' // so choosing the same file again still fires "change"
   if (!file || !reader) return
-  if (comic.value) await reader.close(comic.value.id)
-  comic.value = null
+  await closeComic()
+  for (const c of [...stack.value].reverse()) await reader.close(c.id)
+  stack.value = []
+  await openWith(() => reader!.open(file), file.name, file.size)
+}
+
+/** Open a comic file, or a comic inside a collection, and show page 1; a collection is listed instead. */
+async function openWith(open: () => Promise<Opened>, name: string, size: number) {
+  if (!reader) return
   progress.value = null
   firstShown = false
   t0 = performance.now()
   metrics.value = {
-    run: ++run, file: file.name, sizeMB: round(file.size / 1048576), kind: '', misnamed: false, pages: 0, strategy: '',
-    fromCache: false, sniffMs: 0, listMs: 0, firstPageMs: null, extractMs: null, heapMB: null, cacheFallback: null, readAll: null, pdf: null, error: null,
+    run: ++run, file: name, sizeMB: round(size / 1048576), kind: '', misnamed: false, pages: 0, strategy: '',
+    fromCache: false, sniffMs: 0, listMs: 0, firstPageMs: null, extractMs: null, heapMB: null, cacheFallback: null,
+    readAll: null, pdf: null, nested: null, error: null,
   }
   busy.value = true
   try {
-    const c = await reader.open(file)
+    const c = await open()
+    if (c.kind === 'collection') {
+      stack.value = [...stack.value, c]
+      folder.value = ''
+      query.value = ''
+      metrics.value = null
+      message.value = `“${c.name}” holds ${c.items.length} comics. Choose one to read.`
+      await nextTick()
+      document.getElementById('collection-title')?.focus()
+      return
+    }
     comic.value = c
     Object.assign(metrics.value, {
       kind: c.kind, misnamed: c.misnamed, pages: c.pages.length, strategy: c.strategy, fromCache: c.fromCache,
       sniffMs: round(c.timings.sniffMs), listMs: round(c.timings.listMs),
+      nested: c.nested ? { how: c.nested.how, ms: round(c.nested.ms) } : null,
     })
     if (c.fromCache || c.strategy !== 'extract-once') metrics.value.extractMs = 0
     if (c.kind === 'pdf') {
@@ -105,14 +134,45 @@ async function onFile(ev: Event) {
       const renderPages = c.pages.filter(p => p.render).length
       metrics.value.pdf = { jpegPages: c.pages.length - renderPages, renderPages, reasons }
     }
-    message.value = `Opened “${file.name}”: ${c.pages.length} pages.`
+    message.value = `Opened “${name}”: ${c.pages.length} pages.`
     await show(0)
   } catch (e) {
-    metrics.value.error = (e as Error).message
-    message.value = `Could not open “${file.name}”: ${(e as Error).message}`
+    if (metrics.value) metrics.value.error = (e as Error).message
+    message.value = `Could not open “${name}”: ${(e as Error).message}`
   } finally {
     busy.value = false
   }
+}
+
+/** Read a comic from the collection being browsed. */
+async function openItem(item: CollectionItem) {
+  const col = current.value
+  if (!col || !reader) return
+  await closeComic()
+  await openWith(() => reader!.openItem(col.id, item.path), item.path, item.size)
+}
+
+async function closeComic() {
+  if (comic.value && reader) await reader.close(comic.value.id)
+  comic.value = null
+  metrics.value = null
+}
+
+/** Leave the comic and return to the list it was picked from. */
+async function backToCollection() {
+  await closeComic()
+  message.value = `Back to “${current.value?.name}”.`
+  await nextTick()
+  document.getElementById('collection-title')?.focus()
+}
+
+/** Breadcrumb: go back to collection `i` in the stack, at `path` within it. */
+async function goTo(i: number, path: string) {
+  await closeComic()
+  for (const c of stack.value.slice(i + 1).reverse()) await reader?.close(c.id)
+  stack.value = stack.value.slice(0, i + 1)
+  folder.value = path
+  query.value = ''
 }
 
 async function show(i: number) {
@@ -245,6 +305,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         Open a CBZ, CBR, CB7 or PDF. Everything is read in a background worker. CBZ pages are read on demand;
         RAR and 7z pages are extracted once, in the background, into this browser's private storage.
         PDF pages that are a single JPEG are shown from that JPEG's own bytes; other PDF pages are drawn by pdf.js.
+        A ZIP of comics opens as a collection: browse its folders or search it, then pick a comic.
       </p>
     </div>
 
@@ -260,6 +321,65 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </label>
       <UButton variant="soft" icon="i-lucide-gauge" :disabled="busy || !comic" @click="readAll">Read every page</UButton>
       <UButton variant="ghost" color="neutral" icon="i-lucide-eraser" :disabled="busy" @click="clearCache">Clear page cache</UButton>
+    </div>
+
+    <section v-if="current && !comic && listing" class="space-y-3 rounded border border-default p-4" aria-labelledby="collection-title" data-testid="collection">
+      <h2 id="collection-title" tabindex="-1" class="text-lg font-semibold focus:outline-none">
+        {{ current.name }}
+        <span class="text-sm font-normal text-muted">· a collection of {{ current.items.length }} comics</span>
+      </h2>
+      <nav aria-label="Where you are in the collection">
+        <ol class="flex flex-wrap items-center gap-1 text-sm">
+          <template v-for="(c, i) in stack" :key="c.id">
+            <li v-if="i" aria-hidden="true" class="text-muted">›</li>
+            <li>
+              <UButton
+                variant="link" size="sm" icon="i-lucide-archive"
+                :aria-current="i === stack.length - 1 && !folder ? 'page' : undefined" @click="goTo(i, '')"
+              >{{ c.name }}</UButton>
+            </li>
+          </template>
+          <template v-for="(f, i) in crumbs" :key="f.path">
+            <li aria-hidden="true" class="text-muted">/</li>
+            <li>
+              <UButton
+                variant="link" size="sm"
+                :aria-current="i === crumbs.length - 1 ? 'page' : undefined" @click="goTo(stack.length - 1, f.path)"
+              >{{ f.name }}</UButton>
+            </li>
+          </template>
+        </ol>
+      </nav>
+      <UInput
+        v-model="query" icon="i-lucide-search" placeholder="Search every comic in this collection"
+        aria-label="Search every comic in this collection" class="w-full max-w-md" data-testid="collection-search"
+      />
+      <ul class="divide-y divide-default" data-testid="collection-list">
+        <li v-for="f in listing.folders" :key="f.path">
+          <button type="button" class="flex w-full items-center gap-2 rounded p-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary" @click="folder = f.path">
+            <UIcon name="i-lucide-folder" class="shrink-0 text-muted" aria-hidden="true" />
+            <span class="flex-1 break-all">{{ f.name }}</span>
+            <span class="text-sm text-muted">{{ f.count }} {{ f.count === 1 ? 'comic' : 'comics' }}</span>
+          </button>
+        </li>
+        <li v-for="i in listing.items" :key="i.path">
+          <button type="button" class="flex w-full items-center gap-2 rounded p-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary" :disabled="busy" @click="openItem(i)">
+            <UIcon :name="i.kind === 'images' ? 'i-lucide-images' : 'i-lucide-book-open'" class="shrink-0 text-muted" aria-hidden="true" />
+            <span class="flex-1 break-all">
+              {{ i.name }}
+              <span v-if="query && i.folder" class="block text-xs text-muted">in {{ i.folder }}</span>
+            </span>
+            <span class="text-sm whitespace-nowrap text-muted">
+              {{ i.kind === 'images' ? `${i.pages} pages · ` : '' }}{{ round(i.size / 1048576) }} MB
+            </span>
+          </button>
+        </li>
+        <li v-if="!listing.folders.length && !listing.items.length" class="p-2 text-muted">No comics match “{{ query }}”.</li>
+      </ul>
+    </section>
+
+    <div v-if="current && comic" class="flex flex-wrap items-center gap-2">
+      <UButton icon="i-lucide-arrow-left" variant="soft" @click="backToCollection">Back to {{ current.name }}</UButton>
     </div>
 
     <div v-if="metrics" class="grid gap-6 md:grid-cols-[1fr_20rem]">
@@ -289,6 +409,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             {{ metrics.kind.toUpperCase() || '…' }}
             <UBadge v-if="metrics.misnamed" color="warning" variant="soft">misnamed</UBadge>
           </dd>
+          <template v-if="metrics.nested">
+            <dt class="text-muted">From the ZIP</dt>
+            <dd data-testid="nested-how">
+              {{ { slice: 'read in place (stored)', unpacked: 'unpacked to disk', reused: 'unpacked earlier', images: 'folder of pages' }[metrics.nested.how] }},
+              {{ metrics.nested.ms }} ms
+            </dd>
+          </template>
           <dt class="text-muted">Pages</dt><dd>{{ metrics.pages }}</dd>
           <dt class="text-muted">Strategy</dt><dd>{{ metrics.strategy }}{{ metrics.fromCache ? ' (cached)' : '' }}</dd>
           <dt class="text-muted">Listed in</dt><dd>{{ metrics.listMs }} ms</dd>

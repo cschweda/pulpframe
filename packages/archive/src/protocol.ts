@@ -1,7 +1,8 @@
-import type { ExtractProgress, OpenedComic } from './types'
+import type { ExtractProgress, Opened } from './types'
 
 export type Request =
   | { op: 'open', file: File }
+  | { op: 'openItem', id: string, path: string }
   | { op: 'page', id: string, index: number }
   | { op: 'close', id: string }
   | { op: 'clearCache' }
@@ -15,7 +16,8 @@ export interface PageResult {
 }
 
 export type Responses = {
-  open: OpenedComic
+  open: Opened
+  openItem: Opened
   page: PageResult
   close: void
   clearCache: void

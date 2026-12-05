@@ -105,6 +105,17 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 - **JPEG XL** pages are now listed like any other page (they were dropped before). Chromium 159 shows them; where a browser can't, the page shows a notice saying so (`canShowJpegXl()` decodes a 40-byte image once to find out), as does any page that fails to decode. Tested with a deliberately damaged page.
 - **What real comics contain:** across the 8 test comics and the author's 31 (2,634 JPEGs, 64 PNGs), **no page carries a colour profile, none is CMYK**, and 582 are greyscale. Untagged pages are shown as sRGB, which is what they are in practice. Profiles matter for newer digital releases and for PDFs.
 
+## Extra: ZIPs of comics ("collections")
+
+Asked for during the spike: point the reader at a ZIP that holds comics, browse its folders and open the one you want.
+
+- **What counts as a collection:** a ZIP containing comic files (CBZ, CBR, CB7, ZIP, RAR, 7z, PDF), at any depth. Folders of page images inside it count as comics, like folders on disk. A ZIP of only images stays an ordinary comic. Decided from the contents, not the name, so a `.cbz` full of CBZs works too. macOS debris (`__MACOSX`, `._*`, dot-files) is ignored (`packages/archive/src/collection.ts`).
+- **Opening one costs only the ZIP's central directory**, so a big collection lists as fast as a CBZ. Nothing is unpacked until a comic is picked.
+- **Getting a comic out:** comics are usually *stored* uncompressed in such ZIPs (they don't compress), and then the comic is a `File.slice` of the collection: no copy, random access intact, a 50 MB CBZ opens in a few ms. A *compressed* comic is unpacked once to OPFS (`nested-store.ts`), streamed so it costs no memory, and reused next time. Declared sizes are enforced while unpacking (zip.js doesn't check), with a 4 GB limit per comic.
+- **Any depth:** a ZIP of comics inside the collection opens as another collection; the breadcrumb shows the path (`Collection test.zip › Inner collection.zip / folder`) and steps back out.
+- **UI** (`/archive`): folders and comics as a keyboard-operable list, breadcrumbs, a search box that matches words anywhere in the path ("weird 26"), and "Back to …" from the comic. Tested end to end with a 70 MB test collection (`scripts/build-collection-fixture.py`): stored CBZ, compressed CBR, PDF, a folder of pages, a ZIP inside the ZIP holding a solid 7z, plus debris; and in Node, byte-for-byte against the original files.
+- **Not done:** RAR or 7z collections (they'd need extracting to list cheaply, unlike ZIP); the library scan (goal 1) still lists a collection ZIP as one item.
+
 ## Recommended design.md changes (so far)
 
 1. **§11 `LibrarySource`** needs `list()`, `access()` (check without prompting), `reconnect(refs[])` taking several libraries at once, and `remove()`, in addition to `pickLibrary`, `walk` and `open`. `reconnect(ref)` on one library doesn't fit the single "Reconnect libraries" banner in §6.
@@ -120,3 +131,4 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 11. **§8 PDF:** the JPEG fast path must carry the PDF's ICC profile over into the JPEG (done in the spike), and CalRGB/CalGray pages should be drawn by pdf.js. Say so in §8, since "show the embedded JPEG" is otherwise silently wrong for colour-managed PDFs.
 12. **§8 formats:** JPEG XL shows in current Chromium; keep the "clear notice where it doesn't" rule and apply it to any page that fails to decode, not just JPEG XL. A damaged page shouldn't leave a blank screen.
 13. **§8 wide gamut:** add a manual release check on a Display P3 screen (the `/color` page); automated tests can confirm the conversion but not the gamut. For panel detection (goal 7), read pixels through an sRGB canvas so the detector sees the same colours on every screen.
+14. **§5 / §6 collections:** treat a ZIP of comics as a container, like a folder: the library scan should read each ZIP's central directory (cheap) and list the comics inside as library entries with a path like `Series.zip/Hillman/Pirates 002.cbr`, opened by slicing (stored) or unpacking once (compressed). Unpacked copies belong under the same cache cap and eviction as the page cache (§14 decision 4).

@@ -69,6 +69,7 @@ async function load() {
       if (!res.ok) continue // the CB7 needs 7zz to build
       const file = new File([await res.blob()], s.file, { lastModified: 0 })
       const c = await reader.open(file)
+      if (c.kind === 'collection') continue
       opened.push(c)
       const tiles = c.pages.map((p, i): Tile => {
         const exp = c.kind === 'pdf' ? expected.pdf[i]! : expected.files[p.path]!

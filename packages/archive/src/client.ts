@@ -4,7 +4,7 @@
  */
 import { PdfRenderer, type RenderResult } from './pdf-render'
 import type { PageResult, Request, Responses, WorkerMessage } from './protocol'
-import type { ExtractProgress, OpenedComic } from './types'
+import type { ExtractProgress, Opened } from './types'
 
 export type { PageResult } from './protocol'
 export type { RenderResult } from './pdf-render'
@@ -44,7 +44,7 @@ export class ComicReader {
   private nextId = 1
   private pending = new Map<number, { resolve: (v: unknown) => void, reject: (e: Error) => void }>()
   private listeners = new Set<(p: ExtractProgress) => void>()
-  private files = new Map<string, File>()
+  private files = new Map<string, Blob>()
   private pdfs = new Map<string, PdfRenderer>()
   private pdfAssetsBase: string
   private pdfWorkerRendering: boolean
@@ -72,9 +72,17 @@ export class ComicReader {
     })
   }
 
-  async open(file: File): Promise<OpenedComic> {
+  /** Open a comic, or a collection (a ZIP of comics) to browse with `openItem`. */
+  async open(file: File): Promise<Opened> {
     const c = await this.call({ op: 'open', file })
-    this.files.set(c.id, file)
+    if (c.kind !== 'collection') this.files.set(c.id, file)
+    return c
+  }
+
+  /** Open a comic inside an open collection (it may be another collection). */
+  async openItem(collectionId: string, path: string): Promise<Opened> {
+    const c = await this.call({ op: 'openItem', id: collectionId, path })
+    if (c.kind !== 'collection' && c.nested) this.files.set(c.id, c.nested.source)
     return c
   }
 

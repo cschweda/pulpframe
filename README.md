@@ -40,6 +40,7 @@ bash scripts/extract-label-pages.sh    # pages for the panel-detector test set
 bash scripts/build-bench-archives.sh   # ~300 MB CBZ and solid 7z for the archive benchmark
 python3 -I scripts/build-pdf-fixtures.py  # PDFs with known answers for the PDF fast path
 uv run --with pillow --with pillow-jxl-plugin python3 -I scripts/build-color-fixtures.py  # colour-profile test pages (committed)
+python3 -I scripts/build-collection-fixture.py  # a ZIP of comics for the collection browser
 pnpm dev                               # http://localhost:3000 (desktop Chrome or Edge)
 pnpm test                              # unit tests (Vitest)
 pnpm test:e2e                          # browser tests (Playwright)
