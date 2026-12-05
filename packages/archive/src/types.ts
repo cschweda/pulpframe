@@ -35,4 +35,6 @@ export interface ExtractProgress {
   finished: boolean
   /** Size of the WebAssembly heap. It grows to fit the largest archive opened and never shrinks. */
   heapBytes: number
+  /** Why pages are being kept in memory instead of the on-disk cache, if they are. */
+  cacheFallback: string | null
 }

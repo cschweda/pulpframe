@@ -139,7 +139,7 @@ async function extractAll(id: string, comic: LibComic, arc: MemoryArchive) {
       for (const w of comic.waiters.get(page.index) ?? []) w.resolve()
       comic.waiters.delete(page.index)
       if (performance.now() - lastYield > 30) {
-        post({ type: 'progress', id, done: comic.extracted.size, total: comic.pages.length, ms: performance.now() - t0, finished: false, heapBytes: heap() })
+        post({ type: 'progress', id, done: comic.extracted.size, total: comic.pages.length, ms: performance.now() - t0, finished: false, heapBytes: heap(), cacheFallback: comic.cache.fallbackReason })
         await yieldToMessages()
         lastYield = performance.now()
       }
@@ -155,7 +155,7 @@ async function extractAll(id: string, comic: LibComic, arc: MemoryArchive) {
     for (const list of comic.waiters.values()) for (const w of list) w.resolve()
     comic.waiters.clear()
     if (!comic.cancelled) {
-      post({ type: 'progress', id, done: comic.extracted.size, total: comic.pages.length, ms: performance.now() - t0, finished: true, heapBytes: heap() })
+      post({ type: 'progress', id, done: comic.extracted.size, total: comic.pages.length, ms: performance.now() - t0, finished: true, heapBytes: heap(), cacheFallback: comic.cache.fallbackReason })
     }
   }
 }

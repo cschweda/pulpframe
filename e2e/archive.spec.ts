@@ -28,6 +28,7 @@ interface Metrics {
   firstPageMs: number | null
   extractMs: number | null
   heapMB: number | null
+  cacheFallback: string | null
   readAll: { pages: number, totalMs: number, avgMs: number, maxMs: number, rendered: number, renderAvgMs: number | null, renderMaxMs: number | null, longTasks: number, longTaskMs: number } | null
   pdf: { jpegPages: number, renderPages: number, reasons: Record<string, number> } | null
   error: string | null
@@ -149,7 +150,7 @@ test.describe('archive benchmark', () => {
       ...(existsSync(join(comics, 'pdf')) ? readdirSync(join(comics, 'pdf')).filter(f => f.endsWith('.pdf')).map(f => join(comics, 'pdf', f)) : []),
       ...(existsSync(join(comics, 'bench')) ? readdirSync(join(comics, 'bench')).map(f => join(comics, 'bench', f)) : []),
       ...(existsSync(join(root, 'local-comics/issues'))
-        ? readdirSync(join(root, 'local-comics/issues')).filter(f => /\.(cbz|cbr|cb7|pdf)$/i.test(f)).map(f => join(root, 'local-comics/issues', f))
+        ? (readdirSync(join(root, 'local-comics/issues'), { recursive: true }) as string[]).filter(f => /\.(cbz|cbr|cb7|pdf)$/i.test(f)).sort().map(f => join(root, 'local-comics/issues', f))
         : []),
     ]
     await page.goto('/archive')
@@ -164,7 +165,7 @@ test.describe('archive benchmark', () => {
     console.table(rows.map(r => ({
       file: r.file.slice(0, 44), pass: r.pass, MB: r.sizeMB, kind: r.kind, pages: r.pages, listMs: r.listMs,
       firstPageMs: r.firstPageMs, extractS: r.extractMs === null ? null : r.extractMs / 1000,
-      heapMB: r.heapMB, everyPageS: r.readAll ? r.readAll.totalMs / 1000 : null, maxPageMs: r.readAll?.maxMs,
+      heapMB: r.heapMB, cacheFallback: r.cacheFallback?.split(':')[0] ?? null, everyPageS: r.readAll ? r.readAll.totalMs / 1000 : null, maxPageMs: r.readAll?.maxMs,
       pdfJpeg: r.pdf?.jpegPages, drawn: r.readAll?.rendered || undefined, drawAvgMs: r.readAll?.renderAvgMs ?? undefined,
       longTasks: r.readAll?.rendered ? r.readAll.longTasks : undefined, error: r.error,
     })))

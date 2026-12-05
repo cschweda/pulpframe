@@ -49,7 +49,7 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 - **Libraries:** `@zip.js/zip.js` 2.25.1 (BSD-3-Clause) for CBZ; `libarchive-wasm` 1.2.0 (MIT, libarchive 3.7) for CBR and CB7. `libarchive.js` 2.0.2 was dropped: unmaintained since January 2024, and it re-walks the archive from the start for every page, which makes solid archives quadratic.
 - **Everything runs in one module worker** (`packages/archive/src/worker.ts`); the UI talks to it through `ComicReader` (`@pulpframe/archive/client`). Works in `nuxt dev` and in the static `nuxt generate` build (the worker and `libarchive.wasm` are emitted as assets; tests pass against both).
 - **Format from the first bytes, never the extension** (ZIP, RAR4, RAR5, 7z, PDF). A ZIP named `.cbr` opens and is flagged "misnamed"; a non-archive gets a plain error.
-- **Pages:** images only (JPEG, PNG, GIF, WebP, AVIF, BMP), natural sort on the full path; skips `__MACOSX`, `._` forks, dot-files, `.sfv`, `ComicInfo.xml` (noted for goal 5). Verified page-for-page and byte-for-byte against `bsdtar` on all 8 test comics and the author's 6 (Vitest, `fixtures.test.ts`).
+- **Pages:** images only (JPEG, PNG, GIF, WebP, AVIF, BMP), natural sort on the full path; skips `__MACOSX`, `._` forks, dot-files, `.sfv`, `ComicInfo.xml` (noted for goal 5). Verified page-for-page and byte-for-byte against `bsdtar` on all 8 test comics and 31 of the author's (Vitest, `fixtures.test.ts`; it searches `local-comics/issues/` including series subfolders).
 - **CBZ: random access.** zip.js reads the central directory and then only the requested entry (`File.slice`), so a 300 MB CBZ lists in 2 ms and needs no cache.
 - **CBR/CB7: list, then extract once.** libarchive-wasm can only read from memory, so the archive is copied into the WebAssembly heap. Listing is nearly free even for solid 7z (libarchive skips without decompressing). Then one background pass in archive order writes every page to an OPFS cache (sync access handles); a request for a page not reached yet waits for the pass. Reopening a comic serves pages straight from OPFS.
 
@@ -64,11 +64,14 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 | Superworld #1, CBZ | 134 MB | 68 | 2 ms | 62 ms | — | 0.25 s | — |
 | Pirates #1, solid 7z (LZMA2, max) | 19 MB | 52 | 11 ms | 68 ms | 0.66 s | 0.54 s | 14 ms |
 | Savage Sword #66–71 (author's), CBZ/CBR | 25–52 MB | 67–68 | 2–82 ms | 33–108 ms | 0.05–0.19 s | 0.03–0.17 s | 6–28 ms |
+| Weird Tales ×9, Amazing Stories ×3 (author's pulps), CBR/CBZ | 17–126 MB | 29–148 | 30–200 ms | 84–292 ms | 0.03–0.7 s | 0.01–0.3 s | 10–52 ms |
+| Courtyard, Fangoria, Zombie World, Sgt. Rock (author's), CBR | 4–17 MB | 11–69 | 2–30 ms | 5–64 ms | 0.02–0.13 s | under 0.1 s | 5–17 ms |
 
 A cached or random-access page comes back in about 15 ms (the floor is the worker round-trip); the worst wait, on the 300 MB solid 7z while extraction was still running, was 54 ms.
 
 - **Memory:** the WebAssembly heap grows to fit the largest archive opened (358 MB after the 300 MB 7z) and **never shrinks**, even after the archive is freed. libarchive-wasm also caps the heap at 2 GB, so **CBR/CB7 files over ~1.9 GB can't be opened** in the browser.
-- **Not tested, no sample available:** solid RAR, RAR5, password-protected archives, archives over 2 GB. The author's three CBRs are RAR4, non-solid, like the public-domain ones.
+- **Not tested, no sample available:** solid RAR, RAR5, password-protected archives, archives over 2 GB. All 24 of the author's CBRs are RAR4 and non-solid, like the public-domain ones. Two of them (Zombie World #2–3) are really ZIPs; they open and are flagged misnamed.
+- **Private windows have a much smaller page cache.** In an incognito-style profile (Playwright's default), Chrome's `storage.estimate()` reports a 10 GB quota, but OPFS writes fail with `QuotaExceededError` ("No space available") at about 1.4 GB, with 190 GB free on disk. The cache then keeps that comic's pages in memory, as designed: every page still reads, the comic just isn't cached for next time. In a normal profile the same run stored 1.8 GB without a miss. The reason is now reported (`cacheFallback` in the progress events and metrics).
 - **Hostile archives:** a page's declared size is never trusted. Reads go in bounded 8 MB chunks, allocations are checked, and any page over 256 MB unpacked is refused (CBZ and RAR/7z alike). Tested with a 300 MB page of zeros that compresses to under 1 MB.
 - Fixed along the way: choosing the same file twice in a file input fires no `change` event, so the input is cleared after each pick.
 
@@ -100,7 +103,7 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 4. **§6 scanning:** skip dot-files and `._` resource forks explicitly; the design doesn't mention them, and on exFAT drives they double the file count and look like comics.
 5. **§8 archives:** use extract-once for *every* RAR and 7z, not just solid ones: listing is free, extraction is ~1 s per 100 MB, and one code path is simpler than detecting solidity. CBZ stays random-access with no cache.
 6. **§8 / §12 memory:** restart the archive worker after a large RAR/7z is closed (e.g. heap over 512 MB and no extraction running), because WebAssembly memory never shrinks. Document the ~1.9 GB limit for CBR/CB7 on the web; the desktop app can use native libarchive.
-7. **§8 cache key:** the spike keys the page cache by name, size and modified time; switch to the fingerprint from goal 5 so renamed files keep their cache. The ~2 GB cap and eviction (§14 decision 4) still need building.
+7. **§8 cache key:** the spike keys the page cache by name, size and modified time; switch to the fingerprint from goal 5 so renamed files keep their cache. The ~2 GB cap and eviction (§14 decision 4) still need building, and the cap can't rely on `storage.estimate()`: in a private window writes fail at ~1.4 GB while it reports 10 GB. Evict on `QuotaExceededError` and retry, and tell the user when a comic is only held in memory (it then costs its full size in RAM).
 8. **§12 risks:** solid RAR and RAR5 remain unverified; ask early users for samples before Phase 1 ends.
 9. **§8 PDF:** keep the single-JPEG fast path (cheap, exact), but don't count on it: Internet Archive PDFs are layered JPEG 2000 + JBIG2 and always need pdf.js. Use pdf.js 6 with its renderer worker; at ~0.2–0.6 s a page, pre-render the next page while the current one is read.
 10. **§7.2 / §8:** drawn PDF pages need a pixel source for panel detection (an `ImageBitmap` at a fixed scale) as well as a canvas for display.

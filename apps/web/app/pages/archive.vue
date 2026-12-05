@@ -20,6 +20,7 @@ interface Metrics {
   firstPageMs: number | null
   extractMs: number | null
   heapMB: number | null
+  cacheFallback: string | null
   readAll: {
     pages: number
     totalMs: number
@@ -62,6 +63,7 @@ onMounted(() => {
     if (p.finished && metrics.value) {
       metrics.value.extractMs = Math.round(p.ms)
       metrics.value.heapMB = round(p.heapBytes / 1048576)
+      metrics.value.cacheFallback = p.cacheFallback
     }
   })
 })
@@ -84,7 +86,7 @@ async function onFile(ev: Event) {
   t0 = performance.now()
   metrics.value = {
     run: ++run, file: file.name, sizeMB: round(file.size / 1048576), kind: '', misnamed: false, pages: 0, strategy: '',
-    fromCache: false, sniffMs: 0, listMs: 0, firstPageMs: null, extractMs: null, heapMB: null, readAll: null, pdf: null, error: null,
+    fromCache: false, sniffMs: 0, listMs: 0, firstPageMs: null, extractMs: null, heapMB: null, cacheFallback: null, readAll: null, pdf: null, error: null,
   }
   busy.value = true
   try {

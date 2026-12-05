@@ -55,7 +55,7 @@ export class PageCache {
       await r.removeEntry(this.key, { recursive: true }).catch(() => {})
       this.dir = await r.getDirectoryHandle(this.key, { create: true })
     } catch (e) {
-      this.fallbackReason = (e as Error).message
+      this.fallbackReason = `${(e as Error).name}: ${(e as Error).message}`
     }
   }
 
@@ -73,7 +73,7 @@ export class PageCache {
         }
         return
       } catch (e) {
-        this.fallbackReason = (e as Error).message // e.g. QuotaExceededError; keep going in memory
+        this.fallbackReason = `${(e as Error).name}: ${(e as Error).message}` // e.g. QuotaExceededError; keep going in memory
       }
     }
     this.memory.set(index, new Blob([bytes as Uint8Array<ArrayBuffer>], { type }))

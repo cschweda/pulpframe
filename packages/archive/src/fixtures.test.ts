@@ -16,7 +16,7 @@ import { ZipArchive } from './zip-archive'
 const root = join(import.meta.dirname, '../../..')
 // Public-domain fixtures, plus the author's own comics when present (never committed).
 const files = ['fixtures/comics', 'local-comics/issues'].flatMap(d => existsSync(join(root, d))
-  ? readdirSync(join(root, d)).filter(f => /\.(cbz|cbr|cb7)$/i.test(f)).map(f => join(d, f))
+  ? (readdirSync(join(root, d), { recursive: true }) as string[]).filter(f => /\.(cbz|cbr|cb7)$/i.test(f)).sort().map(f => join(d, f))
   : [])
 
 /** bsdtar's member list, as the reference. */
