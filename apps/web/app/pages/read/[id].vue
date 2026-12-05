@@ -7,6 +7,7 @@
  */
 import { orderPages, type PageRef } from '@pulpframe/archive'
 import type { LibraryRef } from '@pulpframe/sources'
+import type { Box } from '@pulpframe/panels'
 import type { PageMap, PageRefForMap } from '~/composables/usePanelMaps'
 
 definePageMeta({ layout: 'reader' })
@@ -248,6 +249,49 @@ async function prev() {
   const from = opening ?? at.value
   if (from > 0) await goTo(await prevStart(from), true, framed.value ? 'last' : -1)
 }
+// --- Fix panels (design.md §7.2 "Correct") ---
+
+const editing = ref<{ page: number, start: Box[], whole: boolean } | null>(null)
+const editedNow = ref(false)
+
+/** Boxes to start editing from: the page's panels, or the detector's guesses when it wasn't sure. */
+async function startBoxes(m: PageMap | null, i: number): Promise<Box[]> {
+  if (m && !m.wholePage && (m.edited || (!m.byBalloons && !m.uncertain))) return m.views
+  const blob = await pageBlob(i)
+  return blob ? (await pm.detect(blob)).candidates : []
+}
+
+async function openEditor() {
+  const i = at.value
+  const ref = mapRef(i)
+  if (!ref || !urls.get(i)) { cat.announce('This page can\'t have panels: it is drawn by the PDF reader, or the comic has no fingerprint yet.'); return }
+  const m = await pm.forPage(ref)
+  editedNow.value = !!m?.edited
+  editing.value = { page: i, start: await startBoxes(m, i), whole: !!m?.edited && m.wholePage }
+}
+
+async function saveEdit(wholePage: boolean, panels: Box[]) {
+  const e = editing.value!
+  const ref = mapRef(e.page)!
+  const m = await pm.saveEdit(ref, wholePage, panels)
+  editedNow.value = true
+  if (at.value === e.page) { map.value = m; panel.value = -1 }
+}
+
+async function revertEdit(): Promise<Box[]> {
+  const e = editing.value!
+  const ref = mapRef(e.page)!
+  const m = await pm.revert(ref)
+  editedNow.value = false
+  if (at.value === e.page) { map.value = m; panel.value = -1 }
+  return startBoxes(m, e.page)
+}
+
+function closeEditor() {
+  editing.value = null
+  if (framed.value) sayPanel()
+}
+
 /** A double-click on a panel. */
 function onPanelPicked() {
   sayPanel()
@@ -284,7 +328,8 @@ function saveProgress() {
 // --- Input ---
 
 function onKey(e: KeyboardEvent) {
-  if (state.value !== 'ready' || pagesOpen.value || e.altKey || e.ctrlKey || e.metaKey) return
+  if (editing.value && e.key === 'Escape') { e.preventDefault(); closeEditor(); return }
+  if (state.value !== 'ready' || editing.value || pagesOpen.value || e.altKey || e.ctrlKey || e.metaKey) return
   if ((e.target as HTMLElement).closest('input, select, textarea, [role="slider"], [role="listbox"]')) return
   const scrolls = settings.reader.value.fit === 'width' || settings.reader.value.fit === 'actual'
   switch (e.key) {
@@ -298,6 +343,7 @@ function onKey(e: KeyboardEvent) {
     case 'End': e.preventDefault(); void goTo(n.value - 1); break
     case 'f': e.preventDefault(); toggleFullscreen(); break
     case 'v': e.preventDefault(); view.value = !view.value; break
+    case 'e': e.preventDefault(); void openEditor(); break
     case '+': case '=': if (framed.value) { e.preventDefault(); panelStage.value?.zoomIn() } break
     case '-': case '_': if (framed.value) { e.preventDefault(); panelStage.value?.zoomOut() } break
     case '0': if (framed.value) { e.preventDefault(); panelStage.value?.reset() } break
@@ -495,6 +541,7 @@ function pick(i: number) {
           <USelect v-model="fit" :items="fitItems" value-key="value" size="sm" class="w-32" aria-label="Fit" />
           <USwitch v-model="spread" label="Two pages" size="sm" class="text-sm" />
         </template>
+        <UButton icon="i-lucide-square-dashed" color="neutral" variant="ghost" class="text-white" aria-keyshortcuts="e" :disabled="!!editing" data-testid="fix-panels" @click="openEditor">Fix panels</UButton>
         <UButton icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="text-white" @click="pagesOpen = true">Pages</UButton>
         <UButton :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'" color="neutral" variant="ghost" class="text-white" :aria-label="fullscreen ? 'Leave full screen (F)' : 'Full screen (F)'" @click="toggleFullscreen" />
       </template>
@@ -514,6 +561,11 @@ function pick(i: number) {
       <div v-else-if="state === 'error'" class="grid h-full place-items-center p-6 text-center" role="alert">
         <p>This comic couldn't be opened: {{ error }}</p>
       </div>
+      <PanelEditor
+        v-else-if="editing && urls.get(editing.page)"
+        :src="urls.get(editing.page)!" :alt="`Page ${editing.page + 1} of ${n}`" :start="editing.start" :start-whole="editing.whole"
+        :edited="editedNow" :save="saveEdit" :revert="revertEdit" @close="closeEditor"
+      />
       <PanelStage
         v-else-if="framed && urls.get(at) && frameDims"
         ref="panelStage" v-model:panel="panel" :src="urls.get(at)!" :alt="`Page ${at + 1} of ${n}`"
