@@ -11,6 +11,8 @@ export default defineNuxtConfig({
       title: 'PulpFrame — Phase 0 spike',
     },
   },
+  // The static build has no server, so every icon must be in the client bundle.
+  icon: { clientBundle: { scan: true } },
   // Keep every byte local: no font or icon CDN requests from the spike.
   fonts: { providers: { google: false, googleicons: false, bunny: false, fontshare: false, fontsource: false, adobe: false } },
 })

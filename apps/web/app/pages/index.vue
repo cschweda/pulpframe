@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const goals = [
   { n: '7a', title: 'Panel labelling tool', to: '/label', ready: true, note: 'Draw the correct panels for the detector test set.' },
-  { n: '1', title: 'Folder access', to: null, ready: false, note: 'Pick a folder, keep the connection, list comics.' },
+  { n: '1', title: 'Folder access', to: '/library', ready: true, note: 'Pick a folder, keep the connection, list comics.' },
   { n: '2', title: 'Archive reading', to: null, ready: false, note: 'CBZ, CBR, CB7 in a worker; solid archives; 300 MB benchmark.' },
   { n: '3', title: 'PDF pages', to: null, ready: false, note: 'Embedded JPEG extraction, pdf.js fallback.' },
   { n: '6', title: 'Full-color display', to: null, ready: false, note: 'Original bytes through <img>, colour profiles.' },

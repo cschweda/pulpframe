@@ -1,7 +1,8 @@
 /// <reference path="./fsa.d.ts" />
 /**
  * Folder handles can't go in SQLite, so they live in IndexedDB (design.md §5).
- * A tiny key/value store, with no dependency.
+ * A tiny key/value store with no dependency. Values are anything structured
+ * clone accepts, which includes FileSystemHandles.
  */
 
 const DB_NAME = 'pulpframe-handles'
@@ -32,9 +33,14 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
 }
 
 export const handleStore = {
-  get: (key: string) => run<FileSystemDirectoryHandle | undefined>('readonly', s => s.get(key)),
-  set: (key: string, handle: FileSystemDirectoryHandle) => run<IDBValidKey>('readwrite', s => s.put(handle, key)),
+  get: <T = FileSystemDirectoryHandle>(key: string) => run<T | undefined>('readonly', s => s.get(key)),
+  set: (key: string, value: unknown) => run<IDBValidKey>('readwrite', s => s.put(value, key)),
   delete: (key: string) => run<undefined>('readwrite', s => s.delete(key)),
+  /** All values whose key starts with `prefix`. */
+  async getAll<T>(prefix: string): Promise<T[]> {
+    const range = IDBKeyRange.bound(prefix, prefix + '￿')
+    return run<T[]>('readonly', s => s.getAll(range))
+  },
 }
 
 /** True when the File System Access folder picker is available (Chrome, Edge, Opera). */
