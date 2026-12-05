@@ -1,5 +1,6 @@
 import { existsSync, openAsBlob, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { iccSegments, withIcc } from './jpeg-icc'
 import { planPdf } from './pdf-plan'
@@ -75,5 +76,35 @@ describe.skipIf(!have)('adding a PDF\'s ICC profile to a JPEG', () => {
     expect(plan.pages[0]!.icc).toBeUndefined()
     expect(plan.pages[1]!.icc).toEqual(extractIcc(read('pages/02 swapped profile.jpg')))
     expect(plan.pages[2]!.icc).toEqual(extractIcc(read('pages/06 Display P3.jpg')))
+  })
+
+  it('refuses an ICC profile that unpacks past 4 MB, without unpacking it all', async () => {
+    const jpeg = read('pages/01 untagged.jpg')
+    const bomb = deflateSync(new Uint8Array(5 << 20)) // ~5 KB that unpacks to 5 MB
+    const objs: Array<Uint8Array | string> = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 64 64] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>',
+    ]
+    const stream = (dict: string, data: Uint8Array) => {
+      const head = new TextEncoder().encode(`<< ${dict} /Length ${data.length} >>\nstream\n`)
+      return new Uint8Array([...head, ...data, ...new TextEncoder().encode('\nendstream')])
+    }
+    objs.push(stream('/Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace [/ICCBased 6 0 R] /BitsPerComponent 8 /Filter /DCTDecode', jpeg))
+    objs.push(stream('', new TextEncoder().encode('q 64 0 0 64 0 0 cm /Im0 Do Q')))
+    objs.push(stream('/N 3 /Filter /FlateDecode', bomb))
+    const enc = new TextEncoder()
+    const chunks: Uint8Array[] = [enc.encode('%PDF-1.7\n')]
+    let size = chunks[0]!.length
+    const offsets: number[] = []
+    objs.forEach((o, i) => {
+      offsets.push(size)
+      const body = typeof o === 'string' ? enc.encode(o) : o
+      for (const c of [enc.encode(`${i + 1} 0 obj\n`), body, enc.encode('\nendobj\n')]) { chunks.push(c); size += c.length }
+    })
+    const xref = `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`
+    chunks.push(enc.encode(`${xref}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${size}\n%%EOF\n`))
+    const plan = await planPdf(new Blob(chunks as Uint8Array<ArrayBuffer>[]))
+    expect(plan.pages).toEqual([{ index: 0, kind: 'render', reason: 'ICC profile too large or unreadable' }])
   })
 })

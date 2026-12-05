@@ -41,6 +41,8 @@ export interface PdfPlan {
 const MAX_OBJECT_BYTES = 4 << 20
 const MAX_DECODED_BYTES = 64 << 20
 const MAX_ICC_BYTES = 4 << 20
+/** Stop caching profiles past this; real PDFs share one or two small ones. */
+const MAX_ICC_CACHE_BYTES = 16 << 20
 
 // ---------- byte access ----------
 
@@ -186,7 +188,7 @@ const name = (v: PdfValue | undefined) => (v instanceof PdfName ? v.name : null)
 const num = (v: PdfValue | undefined) => (typeof v === 'number' ? v : null)
 const asDict = (v: PdfValue | undefined) => (v instanceof Map ? v : null)
 
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
+async function inflate(data: Uint8Array, max = MAX_DECODED_BYTES): Promise<Uint8Array> {
   const stream = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate'))
   const reader = stream.getReader()
   const parts: Uint8Array[] = []
@@ -196,7 +198,10 @@ async function inflate(data: Uint8Array): Promise<Uint8Array> {
       const { done, value } = await reader.read()
       if (done) break
       total += value.length
-      if (total > MAX_DECODED_BYTES) throw new Error('Stream too large')
+      if (total > max) {
+        await reader.cancel().catch(() => {}) // stop decompressing now, not at the end
+        throw new Error('Stream too large')
+      }
       parts.push(value)
     }
   } catch (e) {
@@ -254,6 +259,7 @@ class PdfDoc {
   private objStms = new Map<number, Promise<{ data: Uint8Array, offsets: Map<number, number> }>>()
   /** Decoded ICC profiles by object number: pages usually share one. */
   iccProfiles = new Map<number, Promise<Uint8Array>>()
+  iccCachedBytes = 0
   trailer: PdfDict = new Map()
 
   constructor(readonly src: Source) {}
@@ -421,14 +427,14 @@ class PdfDoc {
   }
 
   /** Decoded stream data: no filter or FlateDecode only. */
-  async streamData(s: StreamObj): Promise<Uint8Array> {
+  async streamData(s: StreamObj, max = MAX_DECODED_BYTES): Promise<Uint8Array> {
     const len = await this.streamLength(s)
-    if (len > MAX_DECODED_BYTES) throw new Error('Stream too large')
+    if (len > max) throw new Error('Stream too large')
     let data = await this.src.read(s.dataOffset, len)
     const filters = filterNames(s.dict.get('Filter'))
     if (filters.length > 1) throw new Error(`Filters ${filters.join(', ')} not supported`)
     if (filters[0] === 'FlateDecode' || filters[0] === 'Fl') {
-      data = await inflate(data)
+      data = await inflate(data, max)
       let parms = s.dict.get('DecodeParms')
       if (Array.isArray(parms)) parms = parms[0]
       data = unpredict(data, asDict(await this.get(parms) as PdfValue))
@@ -563,9 +569,18 @@ async function planPage(doc: PdfDoc, page: PageNode, index: number): Promise<Pdf
       const n = await doc.get(stream.dict.get('N'))
       if (n !== 1 && n !== 3) return render(`ICC profile with ${String(n)} components`)
       const key = ref instanceof PdfRef ? ref.num : -1
+      // Decompression stops at the limit, so a hostile profile can't balloon.
       let p = doc.iccProfiles.get(key)
-      if (!p || key < 0) { p = doc.streamData(stream); doc.iccProfiles.set(key, p) }
-      icc = await p
+      if (!p) {
+        p = doc.streamData(stream, MAX_ICC_BYTES)
+        if (key >= 0 && doc.iccCachedBytes < MAX_ICC_CACHE_BYTES) doc.iccProfiles.set(key, p)
+        p.then(b => { doc.iccCachedBytes += b.length }, () => {})
+      }
+      try {
+        icc = await p
+      } catch {
+        return render('ICC profile too large or unreadable')
+      }
       if (icc.length > MAX_ICC_BYTES) return render('ICC profile too large')
     } else if (csName !== 'DeviceRGB' && csName !== 'DeviceGray') {
       // CalRGB/CalGray and the rest can't be expressed in a JPEG simply; let pdf.js draw them.
