@@ -69,6 +69,7 @@ A cached or random-access page comes back in about 15 ms (the floor is the worke
 
 - **Memory:** the WebAssembly heap grows to fit the largest archive opened (358 MB after the 300 MB 7z) and **never shrinks**, even after the archive is freed. libarchive-wasm also caps the heap at 2 GB, so **CBR/CB7 files over ~1.9 GB can't be opened** in the browser.
 - **Not tested, no sample available:** solid RAR, RAR5, password-protected archives, archives over 2 GB. The author's three CBRs are RAR4, non-solid, like the public-domain ones.
+- **Hostile archives:** a page's declared size is never trusted. Reads go in bounded 8 MB chunks, allocations are checked, and any page over 256 MB unpacked is refused (CBZ and RAR/7z alike). Tested with a 300 MB page of zeros that compresses to under 1 MB.
 - Fixed along the way: choosing the same file twice in a file input fires no `change` event, so the input is cleared after each pick.
 
 ## Recommended design.md changes (so far)

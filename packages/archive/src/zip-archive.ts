@@ -1,3 +1,4 @@
+import { MAX_PAGE_BYTES } from './memory-archive'
 import { BlobReader, BlobWriter, ZipReader, configure, type Entry, type FileEntry } from '@zip.js/zip.js'
 
 // Our own worker already keeps this off the main thread; zip.js's workers would
@@ -32,6 +33,8 @@ export class ZipArchive {
     const e = this.byPath.get(path)
     if (!e) throw new Error(`No "${path}" in this archive`)
     if (e.encrypted) throw new Error('This archive is password-protected')
+    // zip.js doesn't check declared sizes before inflating (see its getData docs).
+    if (e.uncompressedSize > MAX_PAGE_BYTES) throw new Error(`A page claims to be ${Math.round(e.uncompressedSize / 1048576)} MB; the limit is ${MAX_PAGE_BYTES / 1048576} MB`)
     return e.getData(new BlobWriter(type))
   }
 

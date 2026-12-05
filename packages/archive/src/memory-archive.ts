@@ -11,6 +11,13 @@ import type { LibarchiveWasm } from 'libarchive-wasm'
  */
 
 const REGULAR_FILE = 0o100000
+const READ_CHUNK = 8 << 20
+
+/**
+ * Largest page we'll unpack. Real pages are a few MB (a 600 dpi TIFF-sized PNG
+ * is ~100 MB); anything bigger is a damaged archive or a decompression bomb.
+ */
+export const MAX_PAGE_BYTES = 256 << 20
 
 export interface MemoryEntry {
   path: string
@@ -73,18 +80,21 @@ export class MemoryArchive {
 
 function readData(lib: LibarchiveWasm, a: number, size: number): Uint8Array {
   const m = lib.module
-  // Known size: one read. Unknown (0): read in chunks until libarchive says done.
-  const chunk = size > 0 ? size : 1 << 20
+  // Never trust the declared size: it can be wrong or hostile. Read in bounded
+  // chunks and stop once a page is bigger than any real page could be.
+  if (size > MAX_PAGE_BYTES) throw new Error(`A page claims to be ${Math.round(size / 1048576)} MB; the limit is ${MAX_PAGE_BYTES / 1048576} MB`)
+  const chunk = Math.min(size > 0 ? size : READ_CHUNK, READ_CHUNK)
   const buf = m._malloc(chunk)
+  if (!buf) throw new Error('Out of memory while reading a page')
   try {
     const parts: Uint8Array[] = []
     let total = 0
     for (;;) {
       const n = lib.read_data(a, buf, chunk)
       if (n <= 0) break
-      parts.push(m.HEAPU8.slice(buf, buf + n))
       total += n
-      if (size > 0 && total >= size) break
+      if (total > MAX_PAGE_BYTES) throw new Error(`A page is over ${MAX_PAGE_BYTES / 1048576} MB uncompressed; the archive may be damaged or malicious`)
+      parts.push(m.HEAPU8.slice(buf, buf + n))
     }
     if (parts.length === 1) return parts[0]!
     const out = new Uint8Array(total)
