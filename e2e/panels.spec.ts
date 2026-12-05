@@ -107,6 +107,17 @@ test('mouse: wheel zooms, drag moves the page, double-click zooms to a panel', a
   await page.mouse.dblclick(pageBox.x + pageBox.width * 0.75, pageBox.y + pageBox.height * 0.18)
   await expect(page.getByTestId('position')).toContainText('Panel 2 of')
   expect((await read()).scale).toBeGreaterThan(whole.scale * 1.5)
+
+  // Zoomed into panel 2: double-clicking the dimmed panel beside it (panel 1,
+  // top left) goes there, not back to the whole page.
+  const zoomedPage = (await layer.boundingBox())!
+  const st = (await stage.boundingBox())!
+  const tx = Math.max(st.x + 8, zoomedPage.x + zoomedPage.width * 0.3)
+  const ty = zoomedPage.y + zoomedPage.height * 0.18
+  expect(ty).toBeGreaterThan(st.y)
+  expect(ty).toBeLessThan(st.y + st.height)
+  await page.mouse.dblclick(tx, ty)
+  await expect(page.getByTestId('position')).toContainText('Panel 1 of')
 })
 
 test('the guided view shows each panel with its balloons and captions', async ({ page }) => {

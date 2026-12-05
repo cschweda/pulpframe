@@ -2,7 +2,7 @@
 import { type OpenedComic } from '@pulpframe/archive'
 import { ComicReader } from '@pulpframe/archive/client'
 import { fingerprint } from '@pulpframe/core'
-import { type Box, type PageLabel, type PageScore, defaultReadingOrder, labelFileName, normalizeBox, parseLabel, scorePage, summarize } from '@pulpframe/panels'
+import { type Box, type PageLabel, type PageScore, defaultReadingOrder, panelAt, labelFileName, normalizeBox, parseLabel, scorePage, summarize } from '@pulpframe/panels'
 import { PanelDetector, type PanelResult } from '@pulpframe/panels/client'
 import { OpfsStore, TabLock, deletePanelMap, loadPanelMap, savePanelMap, type Ownership } from '@pulpframe/store'
 
@@ -289,15 +289,12 @@ function onDoubleClick(e: MouseEvent) {
   if (!s || !v) return
   const { x, y } = stagePoint(e)
   const px = (x - v.tx) / v.scale / v.dw, py = (y - v.ty) / v.scale / v.dh
-  // The smallest panel under the pointer; outside every panel, the whole page.
-  let hit = -1
-  s.det.panels.forEach((b, i) => {
-    if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h && (hit < 0 || b.w * b.h < s.det.panels[hit]!.w * s.det.panels[hit]!.h)) hit = i
-  })
+  const hit = panelAt(s.det, px, py, panel.value)
   free.value = null
   panel.value = hit
   say()
 }
+
 function resetView() {
   free.value = null
 }
