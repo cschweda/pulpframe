@@ -71,5 +71,56 @@ test(`a library of ${COUNT} comics in a folder tree`, async ({ page }) => {
   await expect(page.getByTestId('announce')).toContainText(`scale-library: ${COUNT} comics.`, { timeout: 30 * 60_000 })
   const rescanMs = Date.now() - r0
 
-  console.log(JSON.stringify({ comics: COUNT, buildMs: built, firstScanMs: totalMs, firstCountsMs: scanMs, perComicMs: +(totalMs / COUNT).toFixed(1), rescanMs, searchMs, coversInDom: rendered }))
+  // Browsing, measured in the page: from the change to the next frame painted.
+  const typeMs = await page.evaluate(async () => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="search"] input, input[type="search"]')!
+    const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)))
+    const times: number[] = []
+    for (const q of ['s', 'se', 'ser', 'series 0', 'series 01', 'series 011', '']) {
+      const t = performance.now()
+      input.value = q
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await frame()
+      times.push(performance.now() - t)
+    }
+    return Math.round(Math.max(...times))
+  })
+  // Scrolling the whole grid: the longest main-thread task while it scrolls.
+  const scroll = await page.evaluate(async () => {
+    let el: HTMLElement | null = document.querySelector('[role="grid"]')
+    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement
+    const longest = { ms: 0 }
+    const obs = new PerformanceObserver(l => { for (const e of l.getEntries()) longest.ms = Math.max(longest.ms, e.duration) })
+    obs.observe({ type: 'longtask' })
+    const frame = () => new Promise(r => requestAnimationFrame(() => r(null)))
+    const t = performance.now()
+    let frames = 0
+    for (let y = 0; y < el!.scrollHeight; y += el!.clientHeight * 3) { el!.scrollTop = y; await frame(); frames++ }
+    obs.disconnect()
+    return { frames, avgFrameMs: Math.round((performance.now() - t) / frames), longestTaskMs: Math.round(longest.ms) }
+  })
+  // Opening All comics and the home page (their queries and first render).
+  const a0 = Date.now()
+  await gotoApp(page, '/all')
+  await expect(page.getByTestId('count')).toHaveText(`${COUNT} comics`, { timeout: 60_000 })
+  const allMs = Date.now() - a0
+  const h0 = Date.now()
+  await gotoApp(page, '/')
+  await expect(page.getByRole('list', { name: 'Recently added' }).getByTestId('cover-card').first()).toBeVisible({ timeout: 60_000 })
+  const homeMs = Date.now() - h0
+  // Switching to folders.
+  await gotoApp(page, '/all')
+  await expect(page.getByTestId('count')).toHaveText(`${COUNT} comics`, { timeout: 60_000 })
+  const g0 = Date.now()
+  await page.getByRole('combobox', { name: 'Group' }).click()
+  await page.getByRole('option', { name: 'By folder' }).click()
+  await expect(page.getByTestId('section-heading').first()).toContainText('scale-library / Publisher 00')
+  const groupMs = Date.now() - g0
+
+  // Phase 3 targets: browsing reacts within 100 ms; an unchanged rescan takes under 5 s.
+  expect(typeMs).toBeLessThan(100)
+  expect(scroll.longestTaskMs).toBeLessThan(100)
+  expect(rescanMs).toBeLessThan(5000)
+
+  console.log(JSON.stringify({ comics: COUNT, buildMs: built, firstScanMs: totalMs, firstCountsMs: scanMs, perComicMs: +(totalMs / COUNT).toFixed(1), rescanMs, searchMs, typeMs, scroll, allMs, homeMs, groupMs, coversInDom: rendered }))
 })

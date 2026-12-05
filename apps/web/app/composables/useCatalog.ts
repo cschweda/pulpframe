@@ -112,7 +112,7 @@ async function scan(ref: LibraryRef): Promise<ScanResult | null> {
   const s = need()
   scanning.value = { libraryId: ref.id, name: ref.name, progress: { phase: 'walking', found: 0, done: 0, total: 0 } }
   announce(`Scanning ${ref.name}…`)
-  let lastAnnounced = 0
+  let lastShown = 0
   try {
     const result = await scanLibrary({
       store: s,
@@ -124,8 +124,11 @@ async function scan(ref: LibraryRef): Promise<ScanResult | null> {
       },
       onProgress: (p) => {
         if (scanning.value) scanning.value = { ...scanning.value, progress: p }
-        // Covers appear as they're processed (design.md §6): reload the grid now and then.
-        if (p.phase === 'reading' && p.done - lastAnnounced >= 10) { lastAnnounced = p.done; version.value++ }
+        // Covers appear as they're processed (design.md §6): reload the grid now and
+        // then. By time, not count: reloading a 10k-comic grid every few comics made
+        // big scans slower the further they got.
+        const now = performance.now()
+        if (p.phase === 'reading' && now - lastShown > 2000) { lastShown = now; version.value++ }
       },
     }, { id: ref.id, name: ref.name, kind: ref.kind })
     lastScan.value = { libraryId: ref.id, name: ref.name, result }

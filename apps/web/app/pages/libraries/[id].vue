@@ -5,7 +5,8 @@ const id = computed(() => String(route.params.id))
 const lib = computed(() => cat.libraries.value.find(l => l.ref.id === id.value) ?? null)
 useHead({ title: () => `${lib.value?.ref.name ?? 'Library'} · PulpFrame` })
 
-const issues = ref<IssueCard[]>([])
+// Shallow: thousands of rows that are replaced, never changed in place.
+const issues = shallowRef<IssueCard[]>([])
 async function load() {
   const s = cat.store()
   issues.value = s ? await queryIssues(s, 'i.library_id = ?', [id.value]) : []

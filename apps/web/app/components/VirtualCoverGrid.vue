@@ -64,20 +64,27 @@ function measure() {
   }
 }
 
+/** Measure once per frame however many scroll events arrive (measuring forces a layout). */
+let pending = 0
+function onScroll() {
+  if (!pending) pending = requestAnimationFrame(() => { pending = 0; measure() })
+}
+
 let ro: ResizeObserver | null = null
 onMounted(() => {
   // The nearest scrolling ancestor (the dashboard panel's body).
   let el = root.value?.parentElement ?? null
   while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement
   scroller = el ?? window
-  scroller.addEventListener('scroll', measure, { passive: true })
+  scroller.addEventListener('scroll', onScroll, { passive: true })
   ro = new ResizeObserver(measure)
   ro.observe(root.value!)
   if (scroller instanceof HTMLElement) ro.observe(scroller)
   measure()
 })
 onBeforeUnmount(() => {
-  scroller.removeEventListener('scroll', measure)
+  scroller.removeEventListener('scroll', onScroll)
+  cancelAnimationFrame(pending)
   ro?.disconnect()
 })
 

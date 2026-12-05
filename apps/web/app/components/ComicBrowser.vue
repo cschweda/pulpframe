@@ -31,15 +31,19 @@ const filterItems = [
 
 const stateOf = (i: IssueCard): Filter => i.finished ? 'finished' : i.page_index ? 'reading' : 'unread'
 
+/** Each comic's searchable text, made once per list rather than on every keystroke. */
+const hays = computed(() => props.issues.map(i => `${i.series ?? ''} ${i.number ?? ''} ${i.title ?? ''} ${i.year ?? ''} ${i.file_name}`.toLowerCase()))
+
 const shown = computed(() => {
   const words = search.value.toLowerCase().split(/\s+/).filter(Boolean)
-  return props.issues.filter((i) => {
+  const hay = hays.value
+  return props.issues.filter((i, n) => {
     if (filter.value !== 'all' && stateOf(i) !== filter.value) return false
-    if (!words.length) return true
-    const hay = `${i.series ?? ''} ${i.number ?? ''} ${i.title ?? ''} ${i.year ?? ''} ${i.file_name}`.toLowerCase()
-    return words.every(w => hay.includes(w))
+    return !words.length || words.every(w => hay[n]!.includes(w))
   })
 })
+
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
 const sections = computed<Section[]>(() => {
   if (group.value === 'none') return [{ key: 'all', title: null, items: shown.value }]
@@ -53,9 +57,11 @@ const sections = computed<Section[]>(() => {
       const lib = props.libraryNames?.get(i.library_id)
       k = lib ? (dir ? `${lib} / ${dir}` : lib) : (dir || 'Top folder')
     }
-    groups.set(k, [...(groups.get(k) ?? []), i])
+    const list = groups.get(k)
+    if (list) list.push(i)
+    else groups.set(k, [i])
   }
-  return [...groups].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
+  return [...groups].sort(([a], [b]) => collator.compare(a, b))
     .map(([title, items]) => ({ key: title, title: `${title} (${items.length})`, items }))
 })
 

@@ -28,6 +28,22 @@ Each step is tested, committed and pushed to `main`.
    - Help pages in the app (`/help`), so they work offline and match the version you run: getting started, libraries and folders, reading, frame view and fixing panels, keyboard shortcuts, backups, browsers, privacy.
    - Linked from the same place on every page (WCAG 3.2.6).
 
+## Results
+
+**Step 3, 10k-issue libraries** (`SCALE_COMICS=10000 pnpm test:e2e e2e/app-scale.spec.ts`, Chromium, an M-series Mac, small generated CBZ files; real comics take longer per file to read):
+
+| | Before | After |
+|---|---|---|
+| First scan, 10,000 comics | 72.3 s (7.2 ms each) | 47.1 s (4.7 ms each) |
+| First scan, 2,000 comics | 11.9 s (6.0 ms each) | 9.4 s (4.7 ms each): linear now |
+| Rescan, nothing changed | 1.3 s | 1.3 s |
+| Typing in search (worst keystroke, to the next frame) | — | 17 ms |
+| Scrolling the whole grid (331 screens) | — | 17 ms a frame, no long tasks |
+| All comics opens | — | 0.38 s |
+| Home opens | — | 0.20 s |
+
+What changed: during a scan the grid reloaded every 10 comics, which at 10k meant a thousand reloads of a growing list; it now reloads every 2 seconds. Grouping no longer copies each group's list for every comic added to it, search text is built once per list instead of on every keystroke, the lists aren't made deeply reactive, and scrolling measures once per frame.
+
 ## Out of scope for Phase 3
 
 - The desktop app (Phase 4).

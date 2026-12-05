@@ -1,7 +1,8 @@
 <script setup lang="ts">
 useHead({ title: 'All comics · PulpFrame' })
 const cat = useCatalog()
-const issues = ref<IssueCard[]>([])
+// Shallow: thousands of rows that are replaced, never changed in place.
+const issues = shallowRef<IssueCard[]>([])
 async function load() {
   const s = cat.store()
   issues.value = s ? await queryIssues(s) : []
