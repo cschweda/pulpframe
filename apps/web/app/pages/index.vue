@@ -50,7 +50,8 @@ async function tryDemo() {
       <UIcon name="i-lucide-book-open" class="mx-auto size-12 text-primary" />
       <h1 class="mt-4 text-2xl font-bold">Read your comics, frame by frame</h1>
       <p class="mt-2 text-muted">
-        Pick a folder of comics (CBZ, CBR, CB7, PDF or folders of images). PulpFrame reads it where it is:
+        Pick the one folder that holds your comics, such as <span class="font-mono">comics/</span>: everything in its subfolders
+        is included, however many there are (CBZ, CBR, CB7, PDF or folders of images). PulpFrame reads them where they are:
         nothing is uploaded, and your files are never changed.
       </p>
       <div class="mt-6 flex flex-wrap justify-center gap-3">
