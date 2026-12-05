@@ -4,5 +4,13 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "exports": { ".": "./src/index.ts" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "dependencies": {
+    "@pulpframe/core": "workspace:*",
+    "@zip.js/zip.js": "2.25.1",
+    "libarchive-wasm": "1.2.0"
+  }
 }

@@ -37,6 +37,7 @@ Needs Node 24+, pnpm 12+ and, for the test comics, 7-Zip (`brew install sevenzip
 pnpm install
 pnpm fixtures                          # download public-domain test comics (~450 MB, not committed)
 bash scripts/extract-label-pages.sh    # pages for the panel-detector test set
+bash scripts/build-bench-archives.sh   # ~300 MB CBZ and solid 7z for the archive benchmark
 pnpm dev                               # http://localhost:3000 (desktop Chrome or Edge)
 pnpm test                              # unit tests (Vitest)
 pnpm test:e2e                          # browser tests (Playwright)

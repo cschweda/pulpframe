@@ -11,3 +11,4 @@ fixtures/comics/*
 fixtures/pages/
 test-results/
 playwright-report/
+apps/web/dist

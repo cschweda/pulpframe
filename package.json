@@ -10,11 +10,13 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "typecheck": "pnpm --filter @pulpframe/web typecheck",
+    "typecheck": "for p in packages/*/; do tsc -p \"$p\" || exit 1; done && pnpm --filter @pulpframe/web typecheck",
     "fixtures": "bash scripts/fetch-fixtures.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "@types/node": "^24.19.4",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.2"
   }
 }
