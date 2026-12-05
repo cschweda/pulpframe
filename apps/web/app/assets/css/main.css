@@ -1,2 +1,21 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+/*
+ * WCAG AA contrast: Nuxt UI's default shades (500 light, 400 dark) are too
+ * light for white button text and for coloured text on tinted ("soft")
+ * backgrounds; 800 passes both (about 6:1 on the tint, 7:1 under white text).
+ */
+:root {
+  --ui-primary: var(--ui-color-primary-800);
+  --ui-success: var(--ui-color-success-800);
+  --ui-warning: var(--ui-color-warning-800);
+  --ui-error: var(--ui-color-error-800);
+}
+
+.dark {
+  --ui-primary: var(--ui-color-primary-300);
+  --ui-success: var(--ui-color-success-300);
+  --ui-warning: var(--ui-color-warning-300);
+  --ui-error: var(--ui-color-error-300);
+}

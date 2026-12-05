@@ -17,6 +17,7 @@
     "@pulpframe/archive": "workspace:*",
     "@pulpframe/panels": "workspace:*",
     "@pulpframe/sources": "workspace:*",
+    "@pulpframe/store": "workspace:*",
     "nuxt": "^4.7.1",
     "tailwindcss": "^4.3.5"
   },

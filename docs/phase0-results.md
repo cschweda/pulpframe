@@ -12,7 +12,7 @@ Findings from the Phase 0 spike (`docs/kickoff-prompt.md`), recorded as each goa
 | 2 Archive reading | Done (solid RAR and RAR5 untested: no sample) | Go |
 | 3 PDF pages | Done | Go |
 | 6 Full-color display | Done (wide gamut needs a look on a real P3 screen) | Go |
-| 4 Local database | — | — |
+| 4 Local database | Done | Go |
 | 5 Fingerprinting | — | — |
 | 7b–d Detector + scoring | — | — |
 
@@ -105,6 +105,18 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 - **JPEG XL** pages are now listed like any other page (they were dropped before). Chromium 159 shows them; where a browser can't, the page shows a notice saying so (`canShowJpegXl()` decodes a 40-byte image once to find out), as does any page that fails to decode. Tested with a deliberately damaged page.
 - **What real comics contain:** across the 8 test comics and the author's 31 (2,634 JPEGs, 64 PNGs), **no page carries a colour profile, none is CMYK**, and 582 are greyscale. Untagged pages are shown as sRGB, which is what they are in practice. Profiles matter for newer digital releases and for PDFs.
 
+## 4: Local database — Go
+
+- **Library:** `@sqlite.org/sqlite-wasm` 3.54.1-build1 (SQLite 3.54.1; the wrapper is Apache-2.0, SQLite itself public domain), in its own worker, with the **`opfs-sahpool`** VFS. `packages/store`: the §11 `Store` interface, `OpfsStore` (main-thread side; calls are queued so a transaction's statements never interleave with others), the worker, the migrations and the tab lock. Adds 0.86 MB of WASM to the build (9.1 MB in all).
+- **Schema:** §5 as migration 1, tracked with `PRAGMA user_version`, run in a transaction, refused when the database is newer than the app. `STRICT` tables, foreign keys on, `CHECK`s on the enums, `UNIQUE (library_id, rel_path)`, indexes on fingerprint and page name. Tested in Node with the same SQLite build (round trip, constraints, cascade, rollback of a failed migration).
+- **Round trip and persistence:** save a library, an issue and its progress in one transaction; reload; it's still there. Export downloads a real SQLite file; import restores it, and a file that isn't a database is refused with the data left intact.
+- **Speed** (Chromium, Apple silicon, measured from the main thread): opening the database 28 ms; 10,000 issues inserted in one transaction 117 ms (`execMany`); a round trip to the worker 0.03 ms, so even one `exec` per row is 0.03 ms a row; a lookup by fingerprint 0.13 ms; a `GROUP BY series` over 10,000 rows 4 ms; exporting the 2.5 MB file 1 ms. Same in the static build.
+- **One tab at a time** (`tab-lock.ts`), as §12 proposes: the tab holding the Web Lock `pulpframe-db` runs the database. Another tab shows "PulpFrame is open in another tab" with **Use here**, which steals the lock; the old tab closes its database, releases the files (`pauseVfs`) and says so on a BroadcastChannel; the new tab opens it, retrying briefly if the files aren't free yet. A waiting tab also takes over by itself when the owner closes. Tested both ways and on close.
+- **Found: the default can delete the database.** If `opfs-sahpool` fails to start (for instance because another tab still holds the files), its default is to call `removeVfs()`, which "attempts to delete the pool": everyone's progress and panel edits. PulpFrame passes `preserveOnInitFailure: true` (new in SQLite 3.54) and only ever starts the database in the tab holding the lock. Worth a comment in the code forever.
+- **Persistent storage:** `navigator.storage.persist()` shows no prompt in Chrome; Chrome decides from how the site is used (installed, bookmarked, engagement), so in a fresh test profile it says no. The page shows the status and asks on request.
+
+**Recommendation for §14 decision 3: `opfs-sahpool`.** It works with no special headers, opens in under 30 ms and is fast enough that the worker round trip, not SQLite, is the cost. The `opfs` VFS would allow several tabs at once, but needs `Cross-Origin-Opener-Policy`/`Cross-Origin-Embedder-Policy` on every response (a hosting constraint, and COEP blocks any future cross-origin image or script without CORP headers) and an extra proxy worker. The lock makes one owner tab painless. `opfs` was not benchmarked here.
+
 ## Extra: ZIPs of comics ("collections")
 
 Asked for during the spike: point the reader at a ZIP that holds comics, browse its folders and open the one you want.
@@ -132,3 +144,8 @@ Asked for during the spike: point the reader at a ZIP that holds comics, browse 
 12. **§8 formats:** JPEG XL shows in current Chromium; keep the "clear notice where it doesn't" rule and apply it to any page that fails to decode, not just JPEG XL. A damaged page shouldn't leave a blank screen.
 13. **§8 wide gamut:** add a manual release check on a Display P3 screen (the `/color` page); automated tests can confirm the conversion but not the gamut. For panel detection (goal 7), read pixels through an sRGB canvas so the detector sees the same colours on every screen.
 14. **§5 / §6 collections:** treat a ZIP of comics as a container, like a folder: the library scan should read each ZIP's central directory (cheap) and list the comics inside as library entries with a path like `Series.zip/Hillman/Pirates 002.cbr`, opened by slicing (stored) or unpacking once (compressed). Unpacked copies belong under the same cache cap and eviction as the page cache (§14 decision 4).
+15. **§5 schema:** key `progress` by **fingerprint**, not `issue_id` (as the spike does): §5's text says progress follows the file through renames and moves, which a per-path issue row can't. Add a fingerprint alias table with goal 5's re-linking. Make tables `STRICT`, add `UNIQUE (library_id, rel_path)` on `issue`, and key `panel_map` by `(fingerprint, page_index)` with an index on `page_name`.
+16. **§3 / §14 decision 3:** settle on `opfs-sahpool`; drop the COOP/COEP requirement from the Nginx/hosting notes (any static host works, including push-to-deploy ones). Always pass `preserveOnInitFailure: true`; start the database only in the lock-holding tab.
+17. **§11 Store:** add an optional `execMany(sql, rows)` for scans, and `importBackup(blob)` next to `exportBackup()` (§12 promises export *and* import).
+18. **§12 persistent storage:** ask with `navigator.storage.persist()` at a meaningful moment (after the first library is added), show the answer in settings, and lean on export/import, since Chrome may say no without asking the user.
+19. **App-wide:** Nuxt UI's default colour shades fail WCAG AA contrast on solid and soft buttons; the spike sets primary/success/warning/error to shade 800 in light mode and 300 in dark (`main.css`), and every page now passes axe AA.

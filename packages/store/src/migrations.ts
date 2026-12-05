@@ -1,0 +1,103 @@
+/**
+ * Schema migrations, shared by every Store (design.md §11: the §5 schema is
+ * the single source of truth). Each runs once, in order, tracked by SQLite's
+ * `PRAGMA user_version`.
+ */
+
+export interface Migration { version: number, name: string, sql: string }
+
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'design.md §5 data model',
+    // STRICT tables: SQLite checks column types instead of silently storing anything.
+    sql: `
+CREATE TABLE library (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  handle_ref       TEXT,                 -- key of the directory handle in IndexedDB
+  kind             TEXT NOT NULL CHECK (kind IN ('fsa', 'session', 'native')),
+  added_at         TEXT NOT NULL,
+  last_scanned_at  TEXT,
+  watch            INTEGER NOT NULL DEFAULT 0 CHECK (watch IN (0, 1))
+) STRICT;
+
+CREATE TABLE issue (
+  id               INTEGER PRIMARY KEY,
+  library_id       TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE,
+  rel_path         TEXT NOT NULL,
+  file_name        TEXT NOT NULL,
+  size             INTEGER NOT NULL,
+  mtime            INTEGER NOT NULL,
+  fingerprint      TEXT,
+  format           TEXT NOT NULL,
+  page_count       INTEGER,
+  series           TEXT,
+  number           TEXT,
+  title            TEXT,
+  year             INTEGER,
+  cover_thumb      BLOB,
+  comicinfo_json   TEXT,
+  rtl              INTEGER NOT NULL DEFAULT 0 CHECK (rtl IN (0, 1)),
+  UNIQUE (library_id, rel_path)
+) STRICT;
+CREATE INDEX issue_fingerprint ON issue(fingerprint);
+
+-- Keyed by fingerprint, not issue id: §5 says progress follows the file
+-- through renames and moves, which an issue row (one per path) can't.
+CREATE TABLE progress (
+  fingerprint      TEXT PRIMARY KEY,
+  page_index       INTEGER NOT NULL DEFAULT 0,
+  panel_index      INTEGER,
+  mode             TEXT NOT NULL DEFAULT 'page' CHECK (mode IN ('page', 'panel')),
+  finished         INTEGER NOT NULL DEFAULT 0 CHECK (finished IN (0, 1)),
+  updated_at       TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE panel_map (
+  fingerprint      TEXT NOT NULL,
+  page_index       INTEGER NOT NULL,
+  page_name        TEXT NOT NULL,
+  panels_json      TEXT NOT NULL,
+  source           TEXT NOT NULL CHECK (source IN ('auto', 'edited')),
+  detector_version TEXT,
+  updated_at       TEXT NOT NULL,
+  PRIMARY KEY (fingerprint, page_index)
+) STRICT;
+CREATE INDEX panel_map_page_name ON panel_map(fingerprint, page_name);
+
+CREATE TABLE settings (
+  key              TEXT PRIMARY KEY,
+  value_json       TEXT NOT NULL
+) STRICT;
+`,
+  },
+]
+
+/** The minimal database surface migrations need (sqlite-wasm's oo1 DB fits). */
+export interface MigratableDb {
+  exec(sql: string): unknown
+  selectValue(sql: string): unknown
+}
+
+/** Bring a database up to the latest version. Returns the versions applied. */
+export function migrate(db: MigratableDb, migrations = MIGRATIONS): number[] {
+  const current = Number(db.selectValue('PRAGMA user_version') ?? 0)
+  const latest = migrations.at(-1)?.version ?? 0
+  if (current > latest) throw new Error(`This database is from a newer PulpFrame (schema ${current}; this version knows ${latest})`)
+  const applied: number[] = []
+  for (const m of migrations) {
+    if (m.version <= current) continue
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.exec(m.sql)
+      db.exec(`PRAGMA user_version = ${m.version}`)
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw new Error(`Migration ${m.version} (${m.name}) failed: ${(e as Error).message}`)
+    }
+    applied.push(m.version)
+  }
+  return applied
+}

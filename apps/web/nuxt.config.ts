@@ -26,6 +26,10 @@ export default defineNuxtConfig({
       { dir: fileURLToPath(new URL('../../fixtures/color', import.meta.url)), baseURL: '/color-test' },
     ],
   },
+  vite: {
+    // SQLite-WASM finds sqlite3.wasm next to its own module (import.meta.url); pre-bundling would move it.
+    optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
+  },
   // The static build has no server, so every icon must be in the client bundle.
   icon: { clientBundle: { scan: true } },
   // Keep every byte local: no font or icon CDN requests from the spike.
