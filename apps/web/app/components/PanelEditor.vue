@@ -17,6 +17,8 @@ const props = defineProps<{
   save: (wholePage: boolean, panels: Box[]) => Promise<void>
   /** Drop the reader's panels; resolves to the detector's boxes to start again from. */
   revert: () => Promise<Box[]>
+  /** Save the whole comic's panel maps as a JSON file. */
+  exportComic?: () => Promise<number>
 }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -160,6 +162,15 @@ async function onRevert() {
   }
 }
 
+async function onExport() {
+  try {
+    const n = await props.exportComic!()
+    message.value = `Saved this comic's panels (${n} pages) as a file.`
+  } catch (e) {
+    message.value = `Not saved: ${(e as Error).message}`
+  }
+}
+
 const pct = (b: Box) => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` })
 onMounted(() => document.getElementById('panel-editor')?.focus())
 </script>
@@ -222,6 +233,9 @@ onMounted(() => document.getElementById('panel-editor')?.focus())
         <UButton color="neutral" variant="ghost" @click="emit('close')">Done</UButton>
       </div>
       <p v-if="message" class="text-white/75" data-testid="edit-message">{{ message }}</p>
+      <UButton v-if="exportComic" size="sm" color="neutral" variant="link" icon="i-lucide-file-json" class="px-0" data-testid="export-comic-maps" @click="onExport">
+        Save this comic's panels as a file
+      </UButton>
     </aside>
   </section>
 </template>

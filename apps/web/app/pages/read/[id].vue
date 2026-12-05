@@ -8,6 +8,7 @@
 import { orderPages, type PageRef } from '@pulpframe/archive'
 import type { LibraryRef } from '@pulpframe/sources'
 import type { Box } from '@pulpframe/panels'
+import { exportPanelMaps, listPanelMaps } from '@pulpframe/store'
 import type { PageMap, PageRefForMap } from '~/composables/usePanelMaps'
 
 definePageMeta({ layout: 'reader' })
@@ -287,6 +288,14 @@ async function revertEdit(): Promise<Box[]> {
   return startBoxes(m, e.page)
 }
 
+async function exportComicMaps(): Promise<number> {
+  const s = cat.store()
+  const fp = issue.value?.fingerprint
+  if (!s || !fp) throw new Error('The local database isn\'t open')
+  cat.download(new Blob([await exportPanelMaps(s, fp)], { type: 'application/json' }), `${name.value.replace(/[\\/:*?"<>|]/g, '')} panels.json`)
+  return (await listPanelMaps(s, fp)).length
+}
+
 function closeEditor() {
   editing.value = null
   if (framed.value) sayPanel()
@@ -564,7 +573,7 @@ function pick(i: number) {
       <PanelEditor
         v-else-if="editing && urls.get(editing.page)"
         :src="urls.get(editing.page)!" :alt="`Page ${editing.page + 1} of ${n}`" :start="editing.start" :start-whole="editing.whole"
-        :edited="editedNow" :save="saveEdit" :revert="revertEdit" @close="closeEditor"
+        :edited="editedNow" :save="saveEdit" :revert="revertEdit" :export-comic="exportComicMaps" @close="closeEditor"
       />
       <PanelStage
         v-else-if="framed && urls.get(at) && frameDims"

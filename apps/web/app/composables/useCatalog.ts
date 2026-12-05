@@ -189,6 +189,15 @@ async function importBackup(file: Blob) {
   version.value++
 }
 
+/** Download a file the app made (a backup, panel maps). */
+function download(blob: Blob, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+}
+
 async function takeOver() {
   await lock?.takeOver()
 }
@@ -197,7 +206,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce, exportBackup, importBackup,
+    start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
     store: () => store,
     sourceFor,
     reader: getReader,

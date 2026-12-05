@@ -26,7 +26,7 @@ From `design.md` §10: background detection (tuned for older scanned newsprint),
 4. **Panel maps as JSON:**
    - Export one comic's maps (from the reader) or all of them (from Settings), keyed by fingerprint and page name, with the detector version and whether each was edited.
    - Import: edited maps from the file replace detected ones; an edited map already here is only replaced if the user says so.
-5. **Settings:** matte, whole-page-first, panel animation speed; and the Phase 0 spike page keeps its debug view for tuning.
+5. **Settings:** start in frame view, matte, whole-page-first (animation speed dropped: reduced motion covers the case that matters); the Phase 0 spike page keeps its debug view for tuning.
 
 **Accessibility throughout:** keyboard for everything (the editor already is), announcements for panel changes, reduced motion, each new screen checked with axecap and contrastcap.
 

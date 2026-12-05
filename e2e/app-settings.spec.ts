@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { clearApp, gotoApp, makeLibrary } from './app-helpers'
 
@@ -57,4 +58,37 @@ test('settings: reading defaults, cache, backup round trip', async ({ page }) =>
   await expect(page.getByTestId('cache-info')).toContainText('in 1 comic')
   await page.getByRole('button', { name: 'Clear the cache' }).click()
   await expect(page.getByTestId('cache-info')).toContainText('in 0 comics')
+})
+
+test('panel maps: import a file, keep my corrections unless asked, export', async ({ page }) => {
+  await page.goto('/spike')
+  await clearApp(page)
+  await gotoApp(page, '/settings')
+  const map = (panels: number[][], source: string) => ({
+    fingerprint: 'fpd-test', pageIndex: 0, pageName: 'p01.jpg', wholePage: false, source, detectorVersion: null, updatedAt: '2026-12-05T00:00:00Z',
+    panels: panels.map(([x, y, w, h]) => ({ x, y, w, h })), views: panels.map(([x, y, w, h]) => ({ x, y, w, h })), uncertain: false, byBalloons: false,
+  })
+  const file = (maps: unknown[]) => ({ name: 'maps.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'pulpframe-panel-maps', version: 1, exportedAt: 'x', maps })) })
+  const input = page.getByTestId('import-maps-file')
+  const message = page.getByTestId('settings-message')
+  await expect(page.getByTestId('map-count')).toContainText('0 pages have panels saved') // the database is open
+
+  await input.setInputFiles(file([map([[0, 0, 1, 0.5], [0, 0.5, 1, 0.5]], 'edited')]))
+  await expect(message).toHaveText('Panel maps imported: 1 added, 0 replaced, 0 kept as they were.')
+  await expect(page.getByTestId('map-count')).toContainText('1 pages have panels saved, 1 of them corrected by you.')
+  // Another correction for the same page: mine is kept unless I say otherwise.
+  const other = file([map([[0, 0, 1, 1]], 'edited')])
+  await input.setInputFiles(other)
+  await expect(message).toHaveText('Panel maps imported: 0 added, 0 replaced, 1 kept as they were.')
+  await page.getByRole('checkbox', { name: 'Let imported corrections replace mine' }).click()
+  await input.setInputFiles(other)
+  await expect(message).toHaveText('Panel maps imported: 0 added, 1 replaced, 0 kept as they were.')
+  await input.setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"nope":1}') })
+  await expect(message).toContainText('Not imported: This file isn\'t a PulpFrame panel-map file')
+
+  const dl = page.waitForEvent('download')
+  await page.getByTestId('export-maps').click()
+  const out = JSON.parse(readFileSync(await (await dl).path(), 'utf8'))
+  expect(out.maps).toHaveLength(1)
+  expect(out.maps[0]).toMatchObject({ fingerprint: 'fpd-test', source: 'edited', panels: [{ x: 0, y: 0, w: 1, h: 1 }] })
 })

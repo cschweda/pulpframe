@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { clearApp, gotoApp } from './app-helpers'
 
@@ -91,6 +91,12 @@ test('fix panels in the reader: remove one, save, revert', async ({ page }) => {
   await expect(editor.getByTestId('edit-box')).toHaveCount(2)
   await editor.getByTestId('save-panels').click()
   await expect(editor.getByTestId('edit-message')).toContainText('Saved')
+  // This comic's maps as a file: page 3 is the edited one.
+  const dl = page.waitForEvent('download')
+  await editor.getByTestId('export-comic-maps').click()
+  const file = JSON.parse(readFileSync(await (await dl).path(), 'utf8'))
+  expect(file.format).toBe('pulpframe-panel-maps')
+  expect(file.maps.find((m: { pageIndex: number }) => m.pageIndex === 2)).toMatchObject({ source: 'edited', panels: [{}, {}] })
   await page.keyboard.press('Escape')
   await expect(panelPos).toHaveText('2 panels')
   await page.keyboard.press('ArrowRight')

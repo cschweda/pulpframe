@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Settings (design.md §12): reading defaults, storage, and backup / restore. */
 import type { CacheInfo } from '@pulpframe/archive/client'
+import { exportPanelMaps, importPanelMaps } from '@pulpframe/store'
 
 useHead({ title: 'Settings · PulpFrame' })
 const cat = useCatalog()
@@ -17,12 +18,20 @@ const bgItems = [
   { label: 'Black', value: 'black' },
   { label: 'Light', value: 'light' },
 ]
+const matteItems = [
+  { label: 'Black', value: 'black' },
+  { label: 'White', value: 'white' },
+  { label: 'Blurred page', value: 'blur' },
+]
 const limitItems = [0.5, 1, 2, 4, 8, 16].map(gb => ({ label: gb < 1 ? '500 MB' : `${gb} GB`, value: gb }))
 
 const fit = computed({ get: () => settings.reader.value.fit, set: v => void settings.setReader({ fit: v }) })
 const twoPages = computed({ get: () => settings.reader.value.spread === 'spread', set: v => void settings.setReader({ spread: v ? 'spread' : 'single' }) })
 const wideAlone = computed({ get: () => settings.reader.value.wideAlone, set: v => void settings.setReader({ wideAlone: v }) })
 const background = computed({ get: () => settings.reader.value.background, set: v => void settings.setReader({ background: v }) })
+const framed = computed({ get: () => settings.reader.value.view === 'panels', set: v => void settings.setReader({ view: v ? 'panels' : 'page' }) })
+const matte = computed({ get: () => settings.reader.value.matte, set: v => void settings.setReader({ matte: v }) })
+const wholeFirst = computed({ get: () => settings.reader.value.wholeFirst, set: v => void settings.setReader({ wholeFirst: v }) })
 const limit = computed({
   get: () => settings.storage.value.cacheLimitGb,
   set: (v) => { void settings.setStorage({ cacheLimitGb: v }).then((i) => { cache.value = i }) },
@@ -68,6 +77,41 @@ function say(text: string) {
   cat.announce(text)
 }
 
+// --- Panel maps as JSON (design.md §10, Phase 2) ---
+const mapsInput = ref<HTMLInputElement>()
+const replaceEdited = ref(false)
+const mapCount = ref<{ all: number, edited: number } | null>(null)
+async function countMaps() {
+  const s = cat.store()
+  if (!s) return
+  const r = await s.query<{ all: number, edited: number }>(`SELECT count(*) AS "all", sum(source = 'edited') AS edited FROM panel_map`)
+  mapCount.value = { all: r[0]?.all ?? 0, edited: r[0]?.edited ?? 0 }
+}
+watch(cat.version, countMaps, { immediate: true })
+
+async function exportMaps() {
+  const s = cat.store()
+  if (!s) return
+  cat.download(new Blob([await exportPanelMaps(s)], { type: 'application/json' }), `pulpframe-panel-maps-${new Date().toISOString().slice(0, 10)}.json`)
+  say(`Saved ${mapCount.value?.all ?? 0} page maps.`)
+}
+async function importMaps(e: Event) {
+  const input = e.target as HTMLInputElement
+  const f = input.files?.[0]
+  input.value = ''
+  const s = cat.store()
+  if (!f) return
+  if (!s) { say('Not imported: the local database isn\'t open in this tab yet.'); return }
+  try {
+    const r = await importPanelMaps(s, await f.text(), { replaceEdited: replaceEdited.value })
+    usePanelMaps().forget()
+    await countMaps()
+    say(`Panel maps imported: ${r.added} added, ${r.replaced} replaced, ${r.kept} kept as they were.`)
+  } catch (err) {
+    say(`Not imported: ${(err as Error).message}`)
+  }
+}
+
 // --- Backup ---
 const fileInput = ref<HTMLInputElement>()
 const restoring = ref<File | null>(null)
@@ -77,11 +121,7 @@ async function exportBackup() {
   busy.value = true
   try {
     const blob = await cat.exportBackup()
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `pulpframe-backup-${new Date().toISOString().slice(0, 10)}.sqlite3`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+    cat.download(blob, `pulpframe-backup-${new Date().toISOString().slice(0, 10)}.sqlite3`)
     say(`Backup saved (${size(blob.size)}).`)
   } catch (e) {
     say(`The backup failed: ${(e as Error).message}`)
@@ -104,6 +144,7 @@ async function restore() {
   try {
     await cat.importBackup(f)
     await settings.reload()
+    usePanelMaps().forget()
     say('Backup restored. Libraries whose folders this browser hasn’t been given yet ask to reconnect.')
   } catch (e) {
     say(`That file couldn’t be restored: ${(e as Error).message}`)
@@ -129,6 +170,15 @@ async function restore() {
         </UFormField>
       </section>
 
+      <section aria-labelledby="frames-heading" class="space-y-4">
+        <h2 id="frames-heading" class="text-lg font-semibold">Frame view</h2>
+        <USwitch v-model="framed" label="Read panel by panel" description="Comics open in frame view. V switches while reading." data-testid="set-framed" />
+        <UFormField label="Around the panel" description="What covers the rest of the page.">
+          <USelect v-model="matte" :items="matteItems" value-key="value" class="w-48" aria-label="Around the panel" />
+        </UFormField>
+        <USwitch v-model="wholeFirst" label="Show each new page whole first" description="Then its first panel. Off: go straight to the first panel." />
+      </section>
+
       <section aria-labelledby="storage-heading" class="space-y-4">
         <h2 id="storage-heading" class="text-lg font-semibold">Storage</h2>
         <p v-if="usage" class="text-sm text-muted" data-testid="usage">
@@ -148,6 +198,20 @@ async function restore() {
             <template v-else>Ask the browser not to delete PulpFrame’s data when space runs low.</template>
           </p>
         </div>
+      </section>
+
+      <section aria-labelledby="maps-heading" class="space-y-4">
+        <h2 id="maps-heading" class="text-lg font-semibold">Panel maps</h2>
+        <p class="text-sm text-muted" data-testid="map-count">
+          <template v-if="mapCount">{{ mapCount.all }} pages have panels saved, {{ mapCount.edited }} of them corrected by you.</template>
+          Move them to another browser, or share corrections, as a JSON file. Pages are matched by each comic's fingerprint, so file names and folders don't matter.
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <UButton color="neutral" variant="outline" icon="i-lucide-download" :disabled="!mapCount?.all" data-testid="export-maps" @click="exportMaps">Save panel maps</UButton>
+          <UButton color="neutral" variant="outline" icon="i-lucide-upload" :disabled="!cat.store()" @click="mapsInput?.click()">Import panel maps…</UButton>
+          <input ref="mapsInput" type="file" accept=".json,application/json" class="hidden" data-testid="import-maps-file" @change="importMaps">
+        </div>
+        <UCheckbox v-model="replaceEdited" label="Let imported corrections replace mine" description="Off: a page you corrected here keeps your panels." />
       </section>
 
       <section aria-labelledby="backup-heading" class="space-y-4">
