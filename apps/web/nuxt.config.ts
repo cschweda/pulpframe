@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // pdf.js's decoders (JPEG 2000, JBIG2), CMaps and standard fonts, served from
 // /pdfjs/ by the app itself: no CDN. pdfjs-dist is a dependency of @pulpframe/archive.
@@ -19,7 +20,11 @@ export default defineNuxtConfig({
     },
   },
   nitro: {
-    publicAssets: ['wasm', 'cmaps', 'standard_fonts'].map(d => ({ dir: join(pdfjsDir, d), baseURL: `/pdfjs/${d}`, maxAge: 60 * 60 * 24 * 30 })),
+    publicAssets: [
+      ...['wasm', 'cmaps', 'standard_fonts'].map(d => ({ dir: join(pdfjsDir, d), baseURL: `/pdfjs/${d}`, maxAge: 60 * 60 * 24 * 30 })),
+      // Goal 6's colour-test files (synthetic, made by scripts/build-color-fixtures.py).
+      { dir: fileURLToPath(new URL('../../fixtures/color', import.meta.url)), baseURL: '/color-test' },
+    ],
   },
   // The static build has no server, so every icon must be in the client bundle.
   icon: { clientBundle: { scan: true } },

@@ -28,6 +28,8 @@ export interface PdfPagePlan {
   length?: number
   width?: number
   height?: number
+  /** The ICC profile the PDF assigns this JPEG; it must be added to the JPEG to show it right. */
+  icc?: Uint8Array
 }
 
 export interface PdfPlan {
@@ -38,6 +40,7 @@ export interface PdfPlan {
 
 const MAX_OBJECT_BYTES = 4 << 20
 const MAX_DECODED_BYTES = 64 << 20
+const MAX_ICC_BYTES = 4 << 20
 
 // ---------- byte access ----------
 
@@ -249,6 +252,8 @@ function unpredict(data: Uint8Array, parms: PdfDict | null): Uint8Array {
 class PdfDoc {
   private xref = new Map<number, XrefEntry>()
   private objStms = new Map<number, Promise<{ data: Uint8Array, offsets: Map<number, number> }>>()
+  /** Decoded ICC profiles by object number: pages usually share one. */
+  iccProfiles = new Map<number, Promise<Uint8Array>>()
   trailer: PdfDict = new Map()
 
   constructor(readonly src: Source) {}
@@ -549,7 +554,21 @@ async function planPage(doc: PdfDoc, page: PageNode, index: number): Promise<Pdf
     if (d.get('Decode')) return render('Decode array')
     const cs = await doc.get(d.get('ColorSpace'))
     const csName = name(cs as PdfValue) ?? (Array.isArray(cs) ? name(cs[0]) : null)
-    if (csName !== 'DeviceRGB' && csName !== 'DeviceGray' && csName !== 'ICCBased' && csName !== 'CalRGB' && csName !== 'CalGray') {
+    let icc: Uint8Array | undefined
+    if (csName === 'ICCBased' && Array.isArray(cs)) {
+      // The profile is in the PDF, not the JPEG: carry it over, or the colours are wrong.
+      const ref = cs[1]
+      const stream = await doc.get(ref)
+      if (!stream || typeof stream !== 'object' || !('dataOffset' in stream)) return render('ICC profile not found')
+      const n = await doc.get(stream.dict.get('N'))
+      if (n !== 1 && n !== 3) return render(`ICC profile with ${String(n)} components`)
+      const key = ref instanceof PdfRef ? ref.num : -1
+      let p = doc.iccProfiles.get(key)
+      if (!p || key < 0) { p = doc.streamData(stream); doc.iccProfiles.set(key, p) }
+      icc = await p
+      if (icc.length > MAX_ICC_BYTES) return render('ICC profile too large')
+    } else if (csName !== 'DeviceRGB' && csName !== 'DeviceGray') {
+      // CalRGB/CalGray and the rest can't be expressed in a JPEG simply; let pdf.js draw them.
       return render(`color space ${csName ?? '?'}`)
     }
 
@@ -564,7 +583,7 @@ async function planPage(doc: PdfDoc, page: PageNode, index: number): Promise<Pdf
     const length = await doc.streamLength(img)
     const head = await doc.src.read(offset, 2)
     if (head[0] !== 0xff || head[1] !== 0xd8) return render('not JPEG data')
-    return { index, kind: 'jpeg', offset, length, width: num(d.get('Width')) ?? undefined, height: num(d.get('Height')) ?? undefined }
+    return { index, kind: 'jpeg', offset, length, width: num(d.get('Width')) ?? undefined, height: num(d.get('Height')) ?? undefined, icc }
   } catch (e) {
     return render(`could not read: ${(e as Error).message}`)
   }

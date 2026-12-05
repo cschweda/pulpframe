@@ -8,6 +8,7 @@ import { libarchiveWasm, type LibarchiveWasm } from 'libarchive-wasm'
 import wasmUrl from 'libarchive-wasm/dist/libarchive.wasm?url'
 import { MemoryArchive } from './memory-archive'
 import { PageCache, cacheKey, clearPageCache } from './page-cache'
+import { JPEG_HEAD_BYTES, withIcc } from './jpeg-icc'
 import { planPdf } from './pdf-plan'
 import { findComicInfo, orderPages, pageType } from './pages'
 import type { PageResult, Request, WorkerMessage } from './protocol'
@@ -20,7 +21,7 @@ declare const self: DedicatedWorkerGlobalScope
 interface Waiter { resolve: () => void }
 
 interface ZipComic { kind: 'zip', zip: ZipArchive, pages: PageRef[] }
-interface PdfComic { kind: 'pdf', file: File, pages: PageRef[], slices: Map<number, { offset: number, length: number }> }
+interface PdfComic { kind: 'pdf', file: File, pages: PageRef[], slices: Map<number, { offset: number, length: number, icc?: Uint8Array }> }
 interface LibComic {
   kind: 'lib'
   pages: PageRef[]
@@ -57,10 +58,10 @@ async function open(file: File): Promise<OpenedComic> {
   if (kind === 'pdf') {
     const plan = await planPdf(file)
     if (!plan.pages.length) throw new Error('This PDF has no pages')
-    const slices = new Map<number, { offset: number, length: number }>()
+    const slices = new Map<number, { offset: number, length: number, icc?: Uint8Array }>()
     const pages: PageRef[] = plan.pages.map((p) => {
       if (p.kind === 'jpeg') {
-        slices.set(p.index, { offset: p.offset!, length: p.length! })
+        slices.set(p.index, { offset: p.offset!, length: p.length!, icc: p.icc })
         return { index: p.index, path: `page ${p.index + 1}`, size: p.length!, type: 'image/jpeg' }
       }
       return { index: p.index, path: `page ${p.index + 1}`, size: 0, type: 'application/pdf', render: true, reason: p.reason }
@@ -170,7 +171,15 @@ async function page(id: string, index: number): Promise<PageResult> {
     const slice = comic.slices.get(index)
     if (!slice) throw new Error(`Page ${index + 1} needs rendering`)
     // The JPEG's own bytes, straight from the file: nothing decoded or copied.
-    const blob = comic.file.slice(slice.offset, slice.offset + slice.length, 'image/jpeg')
+    const end = slice.offset + slice.length
+    let blob = comic.file.slice(slice.offset, end, 'image/jpeg')
+    if (slice.icc) {
+      // Its profile is in the PDF: add it in front, keeping the image data as a file slice.
+      const head = new Uint8Array(await comic.file.slice(slice.offset, Math.min(end, slice.offset + JPEG_HEAD_BYTES)).arrayBuffer())
+      const fixed = withIcc(head, slice.icc)
+      if (!fixed) throw new Error(`Page ${index + 1}: could not read the JPEG header`)
+      blob = new Blob([...fixed.parts as Uint8Array<ArrayBuffer>[], comic.file.slice(slice.offset + fixed.restFrom, end)], { type: 'image/jpeg' })
+    }
     return { blob, ms: performance.now() - t0, from: 'pdf-jpeg', waited: false }
   }
   if (comic.kind === 'zip') {

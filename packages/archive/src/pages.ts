@@ -1,9 +1,14 @@
 import { naturalCompare } from '@pulpframe/core'
 
-/** Image types a browser can show. JPEG XL is left out: Chrome can't decode it. */
+/**
+ * Page image types. JPEG XL counts as a page even though not every browser can
+ * show it: the reader says so on that page instead of silently dropping it
+ * (design.md §8). See canShowJpegXl in ./client.
+ */
 const PAGE_TYPES: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg',
   png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp',
+  jxl: 'image/jxl',
 }
 
 const ext = (path: string) => path.slice(path.lastIndexOf('.') + 1).toLowerCase()

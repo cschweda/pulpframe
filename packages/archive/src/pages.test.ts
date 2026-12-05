@@ -11,7 +11,7 @@ describe('isPagePath', () => {
     expect(isPagePath('.thumbs/cover.jpg')).toBe(false)
     expect(isPagePath('Savage Sword_066-68BC.sfv')).toBe(false)
     expect(isPagePath('ComicInfo.xml')).toBe(false)
-    expect(isPagePath('page.jxl')).toBe(false)
+    expect(isPagePath('page.jxl')).toBe(true)
     expect(isPagePath('Thumbs.db')).toBe(false)
   })
 

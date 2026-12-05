@@ -16,6 +16,29 @@ export interface ComicReaderOptions {
   pdfWorkerRendering?: boolean
 }
 
+/** A 64 x 64 lossless JPEG XL image (fixtures/color/pages/11 JPEG XL.jxl). */
+const JXL_PROBE = '/wpPQCQIAAEAdABLGIsVAJSIMcaNuwcQAcj5SUAE6c/ZPWh8aR4HHA=='
+let jxlSupport: Promise<boolean> | null = null
+
+/**
+ * Whether this browser can show JPEG XL pages. Pages that it can't get a
+ * notice instead of a blank (design.md §8). Decodes a tiny image once.
+ */
+export function canShowJpegXl(): Promise<boolean> {
+  jxlSupport ??= (async () => {
+    try {
+      const bytes = Uint8Array.from(atob(JXL_PROBE), c => c.charCodeAt(0))
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jxl' }))
+      const ok = bmp.width === 64
+      bmp.close()
+      return ok
+    } catch {
+      return false
+    }
+  })()
+  return jxlSupport
+}
+
 export class ComicReader {
   private worker: Worker
   private nextId = 1

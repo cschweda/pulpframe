@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ExtractProgress, OpenedComic } from '@pulpframe/archive'
-import { ComicReader } from '@pulpframe/archive/client'
+import { ComicReader, canShowJpegXl } from '@pulpframe/archive/client'
 
 useHead({ title: 'Archive reading · PulpFrame spike' })
 
@@ -45,7 +45,9 @@ const progress = ref<ExtractProgress | null>(null)
 const index = ref(0)
 const src = ref<string | null>(null)
 const canvasHost = ref<HTMLDivElement | null>(null)
-const showing = ref<'img' | 'canvas'>('img')
+const showing = ref<'img' | 'canvas' | 'notice'>('img')
+/** Shown instead of a page the browser can't decode. */
+const notice = ref('')
 const RENDER_WIDTH = 900
 const pageInfo = ref('')
 const busy = ref(false)
@@ -140,7 +142,20 @@ async function show(i: number) {
   // Decode before swapping so the old page stays up until the new one is ready.
   const img = new Image()
   img.src = url
-  await img.decode()
+  try {
+    await img.decode()
+  } catch {
+    URL.revokeObjectURL(url)
+    if (comic.value !== c) return
+    const p = c.pages[i]!
+    notice.value = p.type === 'image/jxl' && !await canShowJpegXl()
+      ? `Page ${i + 1} is a JPEG XL image, which this browser can't show yet. The rest of the comic is fine; this page will show in a browser that supports JPEG XL.`
+      : `Page ${i + 1} (${p.path}) couldn't be shown. The image may be damaged.`
+    showing.value = 'notice'
+    pageInfo.value = ''
+    markFirst()
+    return
+  }
   if (src.value) URL.revokeObjectURL(src.value)
   src.value = url
   showing.value = 'img'
@@ -256,6 +271,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <span class="text-sm text-muted">{{ pageInfo }}</span>
         </div>
         <div v-show="showing === 'canvas'" ref="canvasHost" />
+        <p v-if="showing === 'notice'" class="max-w-prose rounded border border-warning bg-warning/10 p-4" role="status" data-testid="page-notice">
+          {{ notice }}
+        </p>
         <img
           v-if="src" v-show="showing === 'img'" :src="src" :alt="`Page ${index + 1} of ${metrics.file}`"
           class="max-h-[80vh] w-auto rounded border border-default" data-testid="page-image"

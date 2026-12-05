@@ -1,0 +1,326 @@
+{
+  "files": {
+    "01 untagged.jpg": {
+      "id": "untagged-jpeg",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        200,
+        80,
+        40
+      ],
+      "about": "No profile: shown as sRGB.",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(200 80 40)"
+      }
+    },
+    "02 swapped profile.jpg": {
+      "id": "swapped-jpeg",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        40,
+        80,
+        200
+      ],
+      "about": "JPEG with an ICC profile (APP2).",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(40 80 200)"
+      }
+    },
+    "03 swapped profile.png": {
+      "id": "swapped-png",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        40,
+        80,
+        200
+      ],
+      "about": "PNG with an ICC profile (iCCP).",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(40 80 200)"
+      }
+    },
+    "04 swapped profile.webp": {
+      "id": "swapped-webp",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        40,
+        80,
+        200
+      ],
+      "about": "WebP with an ICC profile (ICCP).",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(40 80 200)"
+      }
+    },
+    "05 swapped profile.avif": {
+      "id": "swapped-avif",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        40,
+        80,
+        200
+      ],
+      "about": "AVIF with an ICC profile (colr).",
+      "tolerance": 6,
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(40 80 200)"
+      }
+    },
+    "06 Display P3.jpg": {
+      "id": "p3-jpeg",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        186,
+        88,
+        53
+      ],
+      "about": "The same orange stored as Display P3: the profile a modern phone or Mac writes.",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(186 88 53)"
+      }
+    },
+    "07 CMYK untagged.jpg": {
+      "id": "cmyk-untagged",
+      "honoured": [
+        0,
+        255,
+        255
+      ],
+      "ignored": [
+        0,
+        255,
+        255
+      ],
+      "about": "Pure cyan, CMYK JPEG, no profile: the browser's own CMYK conversion.",
+      "tolerance": 40,
+      "css": {
+        "honoured": "rgb(0 255 255)",
+        "ignored": "rgb(0 255 255)"
+      }
+    },
+    "08 CMYK swapped profile.jpg": {
+      "id": "cmyk-swapped",
+      "honoured": [
+        255,
+        255,
+        0
+      ],
+      "ignored": [
+        0,
+        255,
+        255
+      ],
+      "about": "Pure cyan, CMYK JPEG with a profile that turns it yellow.",
+      "tolerance": 12,
+      "css": {
+        "honoured": "rgb(255 255 0)",
+        "ignored": "rgb(0 255 255)"
+      }
+    },
+    "09 Display P3 green.png": {
+      "id": "p3-green",
+      "honoured": [
+        0,
+        255,
+        0
+      ],
+      "ignored": [
+        0,
+        255,
+        0
+      ],
+      "p3": {
+        "honoured": [
+          0,
+          255,
+          0
+        ],
+        "ignored": [
+          117,
+          251,
+          76
+        ]
+      },
+      "css": {
+        "honoured": "color(display-p3 0 1 0)",
+        "ignored": "rgb(0 255 0)"
+      },
+      "about": "The greenest Display P3 green, beyond sRGB. A P3 screen should show it more saturated than the sRGB green next to it."
+    },
+    "10 sRGB green.png": {
+      "id": "srgb-green",
+      "honoured": [
+        0,
+        255,
+        0
+      ],
+      "ignored": [
+        0,
+        255,
+        0
+      ],
+      "p3": {
+        "honoured": [
+          117,
+          251,
+          76
+        ],
+        "ignored": [
+          0,
+          255,
+          0
+        ]
+      },
+      "about": "Plain sRGB green, untagged: the reference for case 09.",
+      "css": {
+        "honoured": "rgb(0 255 0)",
+        "ignored": "rgb(0 255 0)"
+      }
+    },
+    "11 JPEG XL.jxl": {
+      "id": "jxl",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        200,
+        80,
+        40
+      ],
+      "about": "JPEG XL. Not every browser can show it; PulpFrame should say so instead of showing nothing.",
+      "optional": true,
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(200 80 40)"
+      }
+    }
+  },
+  "pdf": [
+    {
+      "id": "pdf-device-rgb",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        200,
+        80,
+        40
+      ],
+      "about": "JPEG page, DeviceRGB: shown from its own bytes.",
+      "path": "jpeg",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(200 80 40)"
+      }
+    },
+    {
+      "id": "pdf-icc-swapped",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        40,
+        80,
+        200
+      ],
+      "about": "JPEG page whose ICC profile is in the PDF, not the JPEG.",
+      "path": "jpeg",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(40 80 200)"
+      }
+    },
+    {
+      "id": "pdf-icc-p3",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        186,
+        88,
+        53
+      ],
+      "about": "JPEG page tagged Display P3 in the PDF.",
+      "path": "jpeg",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(186 88 53)"
+      }
+    },
+    {
+      "id": "pdf-drawn-swapped",
+      "honoured": [
+        200,
+        80,
+        40
+      ],
+      "ignored": [
+        40,
+        80,
+        200
+      ],
+      "about": "Raw pixels with an ICC profile: pdf.js has to draw this page.",
+      "path": "render",
+      "css": {
+        "honoured": "rgb(200 80 40)",
+        "ignored": "rgb(40 80 200)"
+      }
+    }
+  ],
+  "notes": {
+    "orange": [
+      200,
+      80,
+      40
+    ],
+    "p3Orange": [
+      186,
+      88,
+      53
+    ],
+    "srgbGreenOnP3": [
+      117,
+      251,
+      76
+    ],
+    "swappedProfile": "sRGB primaries with red and blue exchanged; stored pixels are BGR."
+  }
+}
