@@ -90,6 +90,18 @@ CREATE TABLE fingerprint_alias (
 CREATE INDEX fingerprint_alias_target ON fingerprint_alias(fingerprint);
 `,
   },
+  {
+    version: 3,
+    name: 'catalog fields for browsing (Phase 1)',
+    sql: `
+-- When the scan first found the issue: the "Recently added" list.
+ALTER TABLE issue ADD COLUMN added_at TEXT;
+ALTER TABLE issue ADD COLUMN volume INTEGER;
+ALTER TABLE issue ADD COLUMN publisher TEXT;
+CREATE INDEX issue_series ON issue(series COLLATE NOCASE, volume, number);
+CREATE INDEX issue_added ON issue(added_at);
+`,
+  },
 ]
 
 /** The minimal database surface migrations need (sqlite-wasm's oo1 DB fits). */

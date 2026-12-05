@@ -6,6 +6,7 @@ export type Request =
   | { op: 'page', id: string, index: number }
   | { op: 'close', id: string }
   | { op: 'clearCache' }
+  | { op: 'inspect', file: File | File[], thumbWidth: number }
 
 export interface PageResult {
   blob: Blob
@@ -15,7 +16,22 @@ export interface PageResult {
   waited: boolean
 }
 
+/**
+ * What a library scan needs from a comic, without opening it for reading
+ * (nothing is cached): page names, ComicInfo.xml and a cover thumbnail.
+ */
+export interface InspectResult {
+  kind: 'zip' | 'rar' | '7z' | 'pdf' | 'images' | 'collection'
+  /** Page paths in reading order (natural sort). */
+  pageNames: string[]
+  comicInfo: string | null
+  /** JPEG thumbnail of the first page; null when it couldn't be made (a drawn PDF page). */
+  cover: Blob | null
+  ms: number
+}
+
 export type Responses = {
+  inspect: InspectResult
   open: Opened
   openItem: Opened
   page: PageResult

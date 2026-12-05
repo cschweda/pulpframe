@@ -3,10 +3,10 @@
  * @pulpframe/archive the UI imports; nothing here decompresses anything.
  */
 import { PdfRenderer, type RenderResult } from './pdf-render'
-import type { PageResult, Request, Responses, WorkerMessage } from './protocol'
+import type { InspectResult, PageResult, Request, Responses, WorkerMessage } from './protocol'
 import type { ExtractProgress, Opened } from './types'
 
-export type { PageResult } from './protocol'
+export type { InspectResult, PageResult } from './protocol'
 export type { RenderResult } from './pdf-render'
 
 export interface ComicReaderOptions {
@@ -87,6 +87,9 @@ export class ComicReader {
   }
 
   page(id: string, index: number): Promise<PageResult> { return this.call({ op: 'page', id, index }) }
+
+  /** For a library scan: page names, ComicInfo.xml and a cover thumbnail, caching nothing. A folder of images is passed as its files. */
+  inspect(file: File | File[], thumbWidth = 320): Promise<InspectResult> { return this.call({ op: 'inspect', file, thumbWidth }) }
 
   /** Draw a PDF page marked `render` into a fresh canvas (see PdfRenderer.render). */
   renderPdfPage(id: string, index: number, canvas: HTMLCanvasElement, cssWidth: number): Promise<RenderResult> {

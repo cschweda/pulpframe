@@ -13,7 +13,7 @@ import { PageCache, cacheKey, clearPageCache } from './page-cache'
 import { JPEG_HEAD_BYTES, withIcc } from './jpeg-icc'
 import { planPdf } from './pdf-plan'
 import { findComicInfo, orderPages, pageType } from './pages'
-import type { PageResult, Request, WorkerMessage } from './protocol'
+import type { InspectResult, PageResult, Request, WorkerMessage } from './protocol'
 import { kindFromExtension, sameFamily, sniffFile } from './sniff'
 import type { Opened, OpenedComic, PageRef } from './types'
 import { ZipArchive } from './zip-archive'
@@ -257,6 +257,81 @@ async function page(id: string, index: number): Promise<PageResult> {
   return { blob: got.blob, ms: performance.now() - t0, from: got.from, waited }
 }
 
+/** A JPEG thumbnail of one page image, `width` pixels wide (canvas only for thumbnails, design.md §8). */
+async function thumbnail(page: Blob, width: number): Promise<Blob | null> {
+  try {
+    const bmp = await createImageBitmap(page)
+    const w = Math.min(width, bmp.width)
+    const h = Math.max(1, Math.round(bmp.height * w / bmp.width))
+    bmp.close()
+    const small = await createImageBitmap(page, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' })
+    const canvas = new OffscreenCanvas(w, h)
+    canvas.getContext('2d')!.drawImage(small, 0, 0)
+    small.close()
+    return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 })
+  } catch {
+    return null // an image format this browser can't decode (JPEG XL in Chrome): no cover
+  }
+}
+
+/** For a library scan: page names, ComicInfo.xml and a cover, with nothing opened for reading or cached. */
+async function inspect(input: File | File[], thumbWidth: number): Promise<InspectResult> {
+  const t0 = performance.now()
+  const done = async (kind: InspectResult['kind'], pageNames: string[], comicInfo: string | null, first: Blob | null): Promise<InspectResult> =>
+    ({ kind, pageNames, comicInfo, cover: first ? await thumbnail(first, thumbWidth) : null, ms: performance.now() - t0 })
+
+  if (Array.isArray(input)) {
+    // A folder of page images.
+    const pages = orderPages(input.map(f => ({ path: f.name, file: f })))
+    const info = input.find(f => f.name.toLowerCase() === 'comicinfo.xml')
+    return done('images', pages.map(p => p.path), info ? await info.text() : null, pages[0]?.file ?? null)
+  }
+  const file = input
+  const kind = await sniffFile(file)
+  if (!kind) throw new Error(`“${file.name}” isn't a ZIP, RAR, 7z or PDF file`)
+  if (kind === 'pdf') {
+    const plan = await planPdf(file)
+    if (!plan.pages.length) throw new Error('This PDF has no pages')
+    const p0 = plan.pages[0]!
+    const first = p0.kind === 'jpeg' ? file.slice(p0.offset!, p0.offset! + p0.length!, 'image/jpeg') : null
+    return done('pdf', plan.pages.map(p => `page ${p.index + 1}`), null, first)
+  }
+  if (kind === 'zip') {
+    const zip = new ZipArchive(file)
+    try {
+      const list = await zip.list()
+      if (findCollection(list)) return done('collection', [], null, null)
+      const pages = orderPages(list)
+      if (!pages.length) throw new Error('No pages (images) found in this archive')
+      const infoPath = findComicInfo(list.map(e => e.path))
+      const comicInfo = infoPath ? await (await zip.read(infoPath, 'text/xml')).text() : null
+      return await done('zip', pages.map(p => p.path), comicInfo, await zip.read(pages[0]!.path, pageType(pages[0]!.path)!))
+    } finally {
+      await zip.close()
+    }
+  }
+  // RAR / 7z: list, then read just ComicInfo.xml and the first page.
+  const arc = new MemoryArchive(await getLib(), new Uint8Array(await file.arrayBuffer()))
+  try {
+    const all: Array<{ path: string, size: number }> = []
+    for (const e of arc.entries()) all.push({ path: e.path, size: e.size })
+    const pages = orderPages(all)
+    if (!pages.length) throw new Error('No pages (images) found in this archive')
+    const infoPath = findComicInfo(all.map(e => e.path))
+    const firstPath = pages[0]!.path
+    let comicInfo: string | null = null
+    let first: Blob | null = null
+    for (const e of arc.entries()) {
+      if (e.path === infoPath) comicInfo = new TextDecoder().decode(e.read())
+      else if (e.path === firstPath) first = new Blob([e.read() as Uint8Array<ArrayBuffer>], { type: pageType(firstPath)! })
+      if (first && (comicInfo !== null || !infoPath)) break
+    }
+    return await done(kind === '7z' ? '7z' : 'rar', pages.map(p => p.path), comicInfo, first)
+  } finally {
+    arc.close()
+  }
+}
+
 async function close(id: string) {
   const comic = comics.get(id)
   comics.delete(id)
@@ -275,6 +350,7 @@ self.onmessage = async (ev: MessageEvent<Request & { reqId: number }>) => {
       case 'page': result = await page(req.id, req.index); break
       case 'close': result = await close(req.id); break
       case 'clearCache': result = await Promise.all([clearPageCache(), clearUnpacked()]); break
+      case 'inspect': result = await inspect(req.file, req.thumbWidth); break
     }
     post({ type: 'reply', reqId, ok: true, result })
   } catch (e) {

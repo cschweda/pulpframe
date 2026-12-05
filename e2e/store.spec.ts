@@ -19,7 +19,7 @@ test.describe('local database', () => {
   test('saves a record that survives a reload', async ({ page }) => {
     await page.goto('/store')
     await ready(page)
-    await expect(page.getByTestId('db-info')).toContainText('version 2 (just migrated: 1, 2)')
+    await expect(page.getByTestId('db-info')).toContainText(/version \d+ \(just migrated: 1, 2(, \d+)*\)/)
     await save(page, 'Conan shelf')
     await expect(rows(page).filter({ hasText: 'Conan shelf' })).toContainText('page 13')
     await page.reload()

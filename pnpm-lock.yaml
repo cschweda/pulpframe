@@ -250,7 +250,15 @@ importers:
         specifier: 6.5.438
         version: 6.5.438
 
-  packages/core: {}
+  packages/core:
+    dependencies:
+      '@pulpframe/store':
+        specifier: workspace:*
+        version: link:../store
+    devDependencies:
+      '@sqlite.org/sqlite-wasm':
+        specifier: 3.54.1-build1
+        version: 3.54.1-build1
 
   packages/panels:
     devDependencies:
