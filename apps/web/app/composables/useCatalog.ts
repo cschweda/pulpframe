@@ -5,7 +5,7 @@
  */
 import { ComicReader } from '@pulpframe/archive/client'
 import { type ScanProgress, type ScanResult, scanLibrary } from '@pulpframe/core'
-import { type AccessState, FsaSource, HttpSource, type LibraryRef, type LibrarySource, supportsFolderPicker } from '@pulpframe/sources'
+import { type AccessState, FsaSource, HttpSource, type LibraryRef, type LibrarySource, SessionSource, pickFolderWithInput, supportsFolderPicker } from '@pulpframe/sources'
 import { OpfsStore, type Ownership, TabLock } from '@pulpframe/store'
 
 export interface LibraryView {
@@ -34,15 +34,25 @@ const announcement = ref('')
 let store: OpfsStore | null = null
 let lock: TabLock | null = null
 let reader: ComicReader | null = null
-const source = new FsaSource()
+const fsa = new FsaSource()
+let session: SessionSource | null = null
 let http: HttpSource | null = null
+/** Firefox and Safari: folders picked for this visit only (design.md §6). */
+function sessionSource(): SessionSource {
+  return (session ??= new SessionSource(pickFolderWithInput, localStorage))
+}
+/** How this browser picks folders: kept (Chrome, Edge) or for this visit (Firefox, Safari). */
+const folderMode = (): 'kept' | 'session' => supportsFolderPicker() ? 'kept' : 'session'
+function folderSource(): LibrarySource {
+  return folderMode() === 'kept' ? fsa : sessionSource()
+}
 /** The read-only libraries served over HTTP (the demo). */
 function httpSource(): HttpSource {
   return (http ??= new HttpSource(new URL(useRuntimeConfig().public.demoUrl as string, location.href).href, localStorage))
 }
 /** The source that reads a library: folders on disk, or files over HTTP. */
 function sourceFor(ref: LibraryRef): LibrarySource {
-  return ref.kind === 'http' ? httpSource() : source
+  return ref.kind === 'http' ? httpSource() : ref.kind === 'session' ? sessionSource() : fsa
 }
 let started: Promise<void> | null = null
 
@@ -53,7 +63,7 @@ function announce(text: string) {
 }
 
 async function refreshLibraries() {
-  const refs = [...await source.list(), ...await httpSource().list()]
+  const refs = [...supportsFolderPicker() ? await fsa.list() : [], ...await sessionSource().list(), ...await httpSource().list()]
   const counts = store ? await store.query<{ library_id: string, n: number, last: string | null }>(`
     SELECT l.id AS library_id, count(i.id) AS n, l.last_scanned_at AS last FROM library l LEFT JOIN issue i ON i.library_id = l.id GROUP BY l.id`) : []
   const byId = new Map(counts.map(c => [c.library_id, c]))
@@ -67,7 +77,7 @@ async function refreshLibraries() {
 
 function start(): Promise<void> {
   started ??= (async () => {
-    if (!supportsFolderPicker() || !('storage' in navigator)) { db.value = 'unsupported'; return }
+    if (typeof navigator.storage?.getDirectory !== 'function' || !('locks' in navigator) || typeof Worker === 'undefined') { db.value = 'unsupported'; return }
     lock = new TabLock({
       onAcquired: async () => {
         try {
@@ -131,7 +141,7 @@ async function scan(ref: LibraryRef): Promise<ScanResult | null> {
 
 async function addLibrary(name?: string): Promise<LibraryRef | null> {
   need()
-  const ref = await source.pickLibrary(name)
+  const ref = await folderSource().pickLibrary(name)
   if (!ref) return null
   await refreshLibraries()
   void scan(ref)
@@ -170,11 +180,26 @@ async function removeLibrary(ref: LibraryRef) {
 
 /** One click for every library that needs permission again (design.md §6). */
 async function reconnect() {
-  const waiting = libraries.value.filter(l => l.access !== 'granted').map(l => l.ref)
-  const granted = await source.reconnect(waiting.filter(r => r.kind !== 'http'))
+  const waiting = libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === 'fsa').map(l => l.ref)
+  const granted = await fsa.reconnect(waiting)
   await refreshLibraries()
   version.value++
   announce(granted.length === waiting.length ? 'Libraries reconnected.' : `${granted.length} of ${waiting.length} libraries reconnected.`)
+}
+
+/**
+ * Firefox and Safari: pick one library's folder again (one picker per click).
+ * The comics are already in the catalog, so the rescan only looks for changes.
+ */
+async function pickAgain(ref: LibraryRef): Promise<boolean> {
+  const ok = (await sessionSource().reconnect([ref])).length > 0
+  await refreshLibraries()
+  version.value++
+  if (ok) {
+    announce(`${ref.name} is connected for this visit.`)
+    void scan(ref)
+  }
+  return ok
 }
 
 /** The whole database as a file (design.md §12): progress, panel corrections, the catalog, settings. */
@@ -206,7 +231,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
+    folderMode, start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
     store: () => store,
     sourceFor,
     reader: getReader,

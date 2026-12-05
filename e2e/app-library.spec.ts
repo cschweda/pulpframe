@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { clearApp, gotoApp, makeLibrary } from './app-helpers'
+import { expect } from '@playwright/test'
+import { clearApp, gotoApp, makeLibrary, test } from './app-helpers'
 
 /** Phase 1: add a library, scan it, browse covers, rename and remove it. */
 
@@ -48,7 +48,7 @@ test('add a library, scan it, browse covers, rename and remove it', async ({ pag
   await expect(page.getByRole('list', { name: 'Recently added' }).getByTestId('cover-card')).toHaveCount(3)
 
   // Survives a reload (the database is in OPFS).
-  await page.reload()
+  await gotoApp(page, page.url())
   await expect(page.getByRole('list', { name: 'Recently added' }).getByTestId('cover-card')).toHaveCount(3, { timeout: 20_000 })
 
   // Remove: back to the empty home.

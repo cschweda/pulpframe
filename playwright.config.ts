@@ -5,7 +5,13 @@ const port = Number(process.env.E2E_PORT ?? 3300)
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
-  use: { baseURL: `http://localhost:${port}`, ...devices['Desktop Chrome'] },
+  use: { baseURL: `http://localhost:${port}` },
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // Firefox and Safari: the app with folders picked for one visit (Phase 3).
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /app-(session|demo|library|reader|frames|settings)\.spec\.ts/ },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: /app-(session|demo|library|reader|frames|settings)\.spec\.ts/ },
+  ],
   webServer: {
     command: `pnpm --filter @pulpframe/web dev --port ${port}`,
     url: `http://localhost:${port}`,

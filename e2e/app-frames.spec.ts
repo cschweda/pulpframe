@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
-import { clearApp, gotoApp } from './app-helpers'
+import { expect } from '@playwright/test'
+import { clearApp, gotoApp, test } from './app-helpers'
 
 /** Phase 2 frame view in the reader (design.md §7.2), on the demo's Pepper&Carrot (page 3: three panels). */
 test('frame view: panel by panel, whole page first, double-click, resume', async ({ page }) => {
@@ -105,7 +105,7 @@ test('fix panels in the reader: remove one, save, revert', async ({ page }) => {
 
   // Kept after a reload (progress is saved 400 ms after the last move); then back to the detector's panels.
   await page.waitForTimeout(600)
-  await page.reload()
+  await gotoApp(page, page.url())
   await expect(panelPos).toHaveText('Panel 2 of 2', { timeout: 30_000 })
   await page.getByTestId('fix-panels').click()
   await expect(editor.getByTestId('edit-box')).toHaveCount(2)

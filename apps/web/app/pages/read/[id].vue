@@ -102,7 +102,8 @@ async function openComic() {
 watch(() => [cat.db.value, cat.libraries.value.length, issueId.value], () => { void load() }, { immediate: true })
 
 async function reconnect() {
-  await cat.reconnect()
+  if (lib.value?.kind === 'session') await cat.pickAgain(lib.value)
+  else await cat.reconnect()
   if (cat.libraries.value.find(l => l.ref.id === issue.value?.library_id)?.access === 'granted') await openComic()
 }
 
@@ -563,8 +564,9 @@ function pick(i: number) {
       </div>
       <div v-else-if="state === 'needs-access'" class="grid h-full place-items-center p-6 text-center">
         <div>
-          <p>The browser needs your OK to read “{{ lib?.name }}” again.</p>
-          <UButton class="mt-3" @click="reconnect">Reconnect libraries</UButton>
+          <p v-if="lib?.kind === 'session'">This browser forgets folders between visits. Pick “{{ lib?.name }}” again to read this comic; your place is kept.</p>
+          <p v-else>The browser needs your OK to read “{{ lib?.name }}” again.</p>
+          <UButton class="mt-3" @click="reconnect">{{ lib?.kind === 'session' ? `Pick “${lib.name}” again` : 'Reconnect libraries' }}</UButton>
         </div>
       </div>
       <div v-else-if="state === 'error'" class="grid h-full place-items-center p-6 text-center" role="alert">

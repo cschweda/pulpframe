@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
-import { clearApp, gotoApp } from './app-helpers'
+import { expect } from '@playwright/test'
+import { clearApp, gotoApp, test } from './app-helpers'
 
 /** Phase 1 step 7: the demo library, read over HTTP (fixtures/demo, made by scripts/build-demo.py). */
 test('try the demo: scan over HTTP, credits, read a page', async ({ page }) => {

@@ -7,7 +7,9 @@
 defineProps<{ title: string }>()
 const cat = useCatalog()
 
-const toReconnect = computed(() => cat.libraries.value.filter(l => l.access !== 'granted'))
+const toReconnect = computed(() => cat.libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === 'fsa'))
+/** Firefox and Safari: libraries whose folder hasn't been picked on this visit. */
+const toPick = computed(() => cat.libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === 'session'))
 const scanText = computed(() => {
   const s = cat.scanning.value
   if (!s) return ''
@@ -40,7 +42,7 @@ const scanPercent = computed(() => {
         <UButton @click="cat.takeOver()">Use here</UButton>
       </div>
       <div v-else-if="cat.db.value === 'unsupported'" class="border-b border-default bg-elevated px-4 py-3">
-        PulpFrame needs a desktop Chrome or Edge browser to read your comic folders. Firefox and Safari support is planned.
+        This browser can't keep PulpFrame's local database. Use a current version of Chrome, Edge, Firefox or Safari.
       </div>
       <div v-else-if="cat.db.value === 'error'" class="border-b border-default bg-elevated px-4 py-3" role="alert">
         The local database couldn't be opened: {{ cat.dbError.value }}
@@ -51,6 +53,13 @@ const scanPercent = computed(() => {
           The browser needs your OK to read {{ toReconnect.length === 1 ? `“${toReconnect[0]!.ref.name}”` : `${toReconnect.length} libraries` }} again.
         </p>
         <UButton @click="cat.reconnect()">Reconnect libraries</UButton>
+      </div>
+      <div v-if="toPick.length" class="flex flex-wrap items-center gap-3 border-b border-default bg-elevated px-4 py-3" data-testid="pick-again-banner">
+        <UIcon name="i-lucide-folder-lock" class="size-5" />
+        <p class="flex-1">
+          This browser forgets folders between visits. Pick {{ toPick.length === 1 ? 'the folder' : 'each folder' }} again to read {{ toPick.length === 1 ? 'it' : 'them' }}; your progress is kept.
+        </p>
+        <UButton v-for="l in toPick" :key="l.ref.id" @click="cat.pickAgain(l.ref)">Pick “{{ l.ref.name }}” again</UButton>
       </div>
       <div v-if="cat.scanning.value" class="border-b border-default px-4 py-2" data-testid="scan-status">
         <p class="text-sm">{{ scanText }}</p>

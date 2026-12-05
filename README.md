@@ -11,7 +11,7 @@ PulpFrame is a free, open-source comic book library and reader that runs entirel
 - **Formats:** CBZ, CBR, CB7, PDF and folders of images.
 - **Frame view that remembers.** Panels are detected once, cached, and can be corrected by hand.
 
-> **Status:** Planning. Phase 0 (technical spike) is next. Desktop Chrome and Edge are the first target; a desktop app built from the same code comes later.
+> **Status:** In development. Phases 0–2 (spike, web MVP, frame view) are done; Phase 3 (polish and reach) is under way. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. A desktop app built from the same code comes later.
 
 ## How it's hosted
 
@@ -43,9 +43,9 @@ bash scripts/build-bench-archives.sh   # ~300 MB CBZ and solid 7z for the archiv
 python3 -I scripts/build-pdf-fixtures.py  # PDFs with known answers for the PDF fast path
 uv run --with pillow --with pillow-jxl-plugin python3 -I scripts/build-color-fixtures.py  # colour-profile test pages (committed)
 python3 -I scripts/build-collection-fixture.py  # a ZIP of comics for the collection browser
-pnpm dev                               # http://localhost:3000 (desktop Chrome or Edge)
+pnpm dev                               # http://localhost:3000
 pnpm test                              # unit tests (Vitest)
-pnpm test:e2e                          # browser tests (Playwright)
+pnpm test:e2e                          # browser tests (Playwright: Chromium, plus the app in Firefox and WebKit)
 ```
 
 Your own copyrighted test comics go in `local-comics/`, which git ignores.

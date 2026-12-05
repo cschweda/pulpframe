@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test'
-import { clearApp, gotoApp, makeLibrary } from './app-helpers'
+import { expect } from '@playwright/test'
+import { clearApp, gotoApp, makeLibrary, test } from './app-helpers'
 
 /** Phase 1 reader (design.md §7.1): turning pages, spreads, progress, resume; CBZ, CB7 and PDF. */
 test('read a comic: keys, clicks, spreads, overview, progress and resume', async ({ page }) => {

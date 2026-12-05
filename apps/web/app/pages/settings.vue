@@ -69,7 +69,7 @@ async function keepData() {
   persisted.value = await navigator.storage.persist()
   say(persisted.value
     ? 'The browser will keep PulpFrame’s data unless you clear it yourself.'
-    : 'The browser declined for now. Chrome decides by how much you use the site; try again later.')
+    : 'The browser declined for now. Browsers decide by how much you use the site; try again later.')
 }
 
 function say(text: string) {
