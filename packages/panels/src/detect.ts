@@ -16,8 +16,8 @@
  *    running on beyond it), and leaves real artwork, not a sliver of
  *    captions, on each side. Balloons and art may cross it.
  * 6. Pages no straight gutter crosses (slanted, interlocking Golden Age
- *    layouts) fall back to growing panels from cores the gutters fence off,
- *    if the gutters form a network rather than open white background.
+ *    layouts): panels grown from cores the gutters fence off are only a
+ *    guess, so the page is shown whole and marked uncertain (fix by hand).
  * 7. Each panel's view: its border box grown to take in the balloons and
  *    captions that belong to it but cross its border or float beside it.
  * 8. Two-page spreads are split at the middle first, left page read first.
@@ -37,6 +37,8 @@ export interface Detection {
   wholePage: boolean
   /** 0–1: how much the result looks like a panel layout. */
   confidence: number
+  /** Panels were there but couldn't be found reliably (shown whole; worth fixing by hand). */
+  uncertain: boolean
   /** Why it decided what it did, for the debug view. */
   reason: string
   /** Sampled paper colour. */
@@ -55,7 +57,7 @@ export interface Detection {
   debug?: { width: number, height: number, paper: Uint8Array, gutter: Uint8Array, leaky: Uint8Array }
 }
 
-export const DETECTOR_VERSION = 'gutter-cut-1'
+export const DETECTOR_VERSION = 'gutter-cut-2'
 
 /** Bridges narrower than 2x this fraction of the page's long side are cut (balloons across gutters). */
 const BRIDGE = 0.012
@@ -963,11 +965,19 @@ export function detectPanels(img: RGBAImage, opts: DetectOptions = {}): Detectio
   if (covered < 0.45) { confidence *= covered / 0.45; reasons.push(`panels cover ${Math.round(covered * 100)}% of the page`) }
   if (largest > 0.85) { confidence = 0; reasons.push('one box covers almost the whole page') }
   if (gutterPx / pageArea < 0.04) { confidence *= 0.5; reasons.push('almost no gutters found') }
+  // Panels grown from cores are a guess (curved, interlocking layouts no
+  // straight gutter crosses): show the whole page rather than a wrong panel.
+  // The guess stays in `candidates` for the debug view.
+  if (method === 'grown from cores' && confidence >= 0.5) {
+    confidence = 0.3
+    reasons.push('curved or interlocking layout: panels uncertain')
+  }
   const wholePage = confidence < 0.5
   return {
     panels: wholePage ? [] : panels,
     views: wholePage ? [] : views,
     wholePage,
+    uncertain: method === 'grown from cores',
     confidence: Math.round(confidence * 100) / 100,
     reason: reasons.join('; ') || `${panels.length} panels (${method})`,
     paper: paper.map(Math.round) as [number, number, number],

@@ -159,6 +159,9 @@ Drawn at 900 CSS px wide; "plan" reads under 5% of the file. The plan step's cos
 - **066-p014:** two rows share one continuous frame line, with white space between them. That looks exactly like sky inside a single panel, so it isn't split.
 - **069-p050:** a subscription ad is split instead of shown whole. Ads: Jumbo p051 too.
 - Pirates p003 (title splash with small panels) also gets panels; it's labelled whole page.
+- **Jumbo (Fiction House) curved, interlocking pages:** no straight gutter crosses them, and three rule-based approaches (gutter cuts, growing panels from cores, curved seam cuts) all gave wrong boxes. Since `gutter-cut-2` such a page is **shown whole and marked uncertain** rather than zoomed into a wrong panel; the guesses stay in the debug view.
+
+**Fixing panels by hand** (`/panels` → "Fix panels"): draw, move, resize, delete and reorder boxes (mouse or keyboard), or mark the page "show whole". Saved to `panel_map` as `source = 'edited'` under the comic's fingerprint (a loose image's own), found by page name first (§5), and never replaced by a detected map (`packages/store/src/panel-maps.ts`, tested). The reader shows an edited box exactly as drawn, so boxes should include balloons. The guided view links here from the "couldn't be found reliably" notice.
 
 **Scoring** (`packages/panels/src/score.ts`, `scoring.test.ts`; `pnpm score:panels`): scores `packages/panels/fixtures/labels` against `fixtures/pages`, and `local-comics/labels` against `local-comics/pages` when present. Prints % correct, the standard-grid %, the worst pages and timings; writes `test-results/panel-score.json`. `DETECT_ALL=1` also detects unlabelled pages, and `scripts/draw-panels.py` draws the results for checking by eye. Labels gained an optional `layout: 'grid' | 'irregular'` (set in `/label`), since the target is about grid pages.
 

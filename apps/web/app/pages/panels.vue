@@ -1,13 +1,21 @@
 <script setup lang="ts">
 import { type OpenedComic } from '@pulpframe/archive'
 import { ComicReader } from '@pulpframe/archive/client'
-import { type Box, type PageLabel, type PageScore, labelFileName, parseLabel, scorePage, summarize } from '@pulpframe/panels'
+import { fingerprint } from '@pulpframe/core'
+import { type Box, type PageLabel, type PageScore, defaultReadingOrder, labelFileName, normalizeBox, parseLabel, scorePage, summarize } from '@pulpframe/panels'
 import { PanelDetector, type PanelResult } from '@pulpframe/panels/client'
+import { OpfsStore, TabLock, deletePanelMap, loadPanelMap, savePanelMap, type Ownership } from '@pulpframe/store'
 
 useHead({ title: 'Panel detection · PulpFrame spike' })
 
-interface Page { name: string, load: () => Promise<Blob | null> }
-interface Shown { name: string, url: string, det: PanelResult, label: PageLabel | null, score: PageScore | null }
+/** Where a page's saved panels live: the comic's fingerprint (an image's own, for loose images) and the page. */
+interface PageKey { fingerprint: string, pageIndex: number, pageName: string }
+interface Page { name: string, load: () => Promise<Blob | null>, key: (blob: Blob) => Promise<PageKey> }
+/**
+ * `det` is what the reader uses: the detector's result, or the reader's own
+ * correction laid over it. `detected` is always the detector's.
+ */
+interface Shown { name: string, url: string, det: PanelResult, detected: PanelResult, edited: boolean, key: PageKey, label: PageLabel | null, score: PageScore | null }
 
 const config = useRuntimeConfig().public as { panelPages: string[], panelLabels: string[] }
 const demoPages = config.panelPages
@@ -19,23 +27,35 @@ const index = ref(0)
 const shown = ref<Shown | null>(null)
 const busy = ref(false)
 const error = ref('')
-const mode = ref<'guided' | 'debug'>('guided')
+const mode = ref<'guided' | 'debug' | 'edit'>('guided')
 const matte = ref<'black' | 'white'>('black')
 const panel = ref(-1) // -1: the whole page
 const announce = ref('')
 const all = ref<{ summary: ReturnType<typeof summarize>, rows: (PageScore & { ms: number })[] } | null>(null)
 
 let detector: PanelDetector | null = null
+let store: OpfsStore | null = null
+let lock: TabLock | null = null
+const storeState = ref<Ownership | 'starting'>('starting')
 let reader: ComicReader | null = null
 let comic: OpenedComic | null = null
 const cache = new Map<string, Shown>()
 
-onMounted(() => {
+onMounted(async () => {
   detector = new PanelDetector()
+  // Saved corrections live in the local database; one tab owns it at a time.
+  lock = new TabLock({
+    onAcquired: async () => { store = (await OpfsStore.open()).store },
+    onLost: async () => { await store?.close(); store = null },
+    onChange: (st) => { storeState.value = st },
+  })
+  const locked = lock.start().catch(() => { storeState.value = 'elsewhere' as Ownership })
+  // Wait briefly for the database, so saved corrections apply to the first page.
+  await Promise.race([locked, new Promise(r => setTimeout(r, 1500))])
   if (demoPages.length) {
-    // ?page=N&panel=M (1-based) opens a test page at a panel; ?view=debug opens the debug view.
+    // ?page=N&panel=M (1-based) opens a test page at a panel; ?view=debug or ?view=edit opens that view.
     const q = useRoute().query
-    if (q.view === 'debug') mode.value = 'debug'
+    if (q.view === 'debug' || q.view === 'edit') mode.value = q.view
     useDemo(Number(q.page ?? 1) - 1, Number(q.panel ?? 0) - 1)
   }
   window.addEventListener('keydown', onKey)
@@ -45,6 +65,8 @@ onBeforeUnmount(() => {
   reader?.terminate()
   window.removeEventListener('keydown', onKey)
   for (const s of cache.values()) URL.revokeObjectURL(s.url)
+  lock?.stop()
+  void store?.close()
 })
 
 async function labelFor(name: string): Promise<PageLabel | null> {
@@ -66,13 +88,16 @@ function setPages(list: Page[], what: string, startPage = 0, startPanel = -1) {
 }
 
 function useDemo(startPage = 0, startPanel = -1) {
-  setPages(demoPages.map(name => ({ name, load: async () => (await fetch(`/panel-test/${encodeURIComponent(name)}`)).blob() })), 'Public-domain test pages', startPage, startPanel)
+  setPages(demoPages.map(name => ({ name, load: async () => (await fetch(`/panel-test/${encodeURIComponent(name)}`)).blob(), key: imageKey(name) })), 'Public-domain test pages', startPage, startPanel)
 }
 
 function pickImages(ev: Event) {
   const files = [...((ev.target as HTMLInputElement).files ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
-  if (files.length) setPages(files.map(f => ({ name: f.name, load: async () => f })), `${files.length} images`)
+  if (files.length) setPages(files.map(f => ({ name: f.name, load: async () => f, key: imageKey(f.name) })), `${files.length} images`)
 }
+
+/** A loose image is its own "comic" of one page. */
+const imageKey = (name: string) => async (blob: Blob): Promise<PageKey> => ({ fingerprint: await fingerprint(blob), pageIndex: 0, pageName: name })
 
 async function pickComic(ev: Event) {
   const file = (ev.target as HTMLInputElement).files?.[0]
@@ -85,10 +110,12 @@ async function pickComic(ev: Event) {
     if (opened.kind === 'collection') { error.value = 'That is a ZIP of comics; open one comic from it at /archive.'; return }
     comic = opened
     const c = opened
+    const fp = fingerprint(file)
     setPages(c.pages.map(p => ({
       name: p.path.split('/').pop()!,
       // Drawn PDF pages have no image bytes; the spike skips them.
       load: async () => p.render ? null : (await reader!.page(c.id, p.index)).blob,
+      key: async () => ({ fingerprint: await fp, pageIndex: p.index, pageName: p.path }),
     })), file.name)
   } catch (e) {
     error.value = (e as Error).message
@@ -103,10 +130,25 @@ async function detectPage(i: number): Promise<Shown | null> {
   if (hit) return hit
   const blob = await p.load()
   if (!blob) return null
-  const [det, label] = await Promise.all([detector!.detect(blob), source.value.startsWith('Public') ? labelFor(p.name) : Promise.resolve(null)])
-  const s: Shown = { name: p.name, url: URL.createObjectURL(blob), det, label, score: label ? scorePage(label, det) : null }
+  const [det, label, pageKey] = await Promise.all([detector!.detect(blob), source.value.startsWith('Public') ? labelFor(p.name) : Promise.resolve(null), p.key(blob)])
+  const s: Shown = { name: p.name, url: URL.createObjectURL(blob), det, detected: det, edited: false, key: pageKey, label, score: label ? scorePage(label, det) : null }
+  const saved = store ? await loadPanelMap(store, pageKey.fingerprint, pageKey.pageIndex, pageKey.pageName).catch(() => null) : null
+  if (saved?.source === 'edited') applyEdit(s, saved.wholePage, saved.panels)
   cache.set(key, s)
   return s
+}
+
+/** Lay the reader's own panels over the detector's result. */
+function applyEdit(s: Shown, wholePage: boolean, panels: Box[]) {
+  s.edited = true
+  s.det = {
+    ...s.detected,
+    wholePage: wholePage || !panels.length,
+    panels: wholePage ? [] : panels,
+    views: wholePage ? [] : panels, // drawn by hand around the balloons: shown as drawn
+    uncertain: false,
+    reason: wholePage ? 'you chose the whole page' : `${panels.length} panels, corrected by you`,
+  }
 }
 
 async function show(i: number, startAt: 'whole' | 'first' | 'last' = 'whole') {
@@ -259,6 +301,146 @@ function resetView() {
   free.value = null
 }
 
+// --- Fix panels: the reader's own boxes, saved by fingerprint (§7 "Correct") ---
+
+const draft = ref<Box[]>([])
+const draftWhole = ref(false)
+const selected = ref(-1)
+const editMsg = ref('')
+const editLayer = ref<HTMLElement>()
+const MIN_BOX = 0.02
+
+function startEdit() {
+  const s = shown.value
+  if (!s) return
+  // Start from the current panels; on an uncertain page, from the detector's guesses.
+  draft.value = (s.det.panels.length ? s.det.views ?? s.det.panels : s.detected.candidates).map(b => ({ ...b }))
+  draftWhole.value = s.edited && s.det.wholePage
+  selected.value = -1
+  editMsg.value = ''
+  mode.value = 'edit'
+}
+watch(mode, (m) => { if (m === 'edit' && shown.value) startEdit() })
+// A different page (not the same page with saved panels): start again from its panels.
+watch(() => shown.value?.url, () => { if (mode.value === 'edit') startEdit() })
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+function layerPoint(e: { clientX: number, clientY: number }) {
+  const r = editLayer.value!.getBoundingClientRect()
+  return { x: clamp01((e.clientX - r.left) / r.width), y: clamp01((e.clientY - r.top) / r.height) }
+}
+let edit: { kind: 'draw' | 'move' | 'corner', i: number, corner?: string, start: { x: number, y: number }, orig: Box } | null = null
+function onEditDown(e: PointerEvent) {
+  if (e.button !== 0 || draftWhole.value) return
+  const t = e.target as HTMLElement
+  const pt = layerPoint(e)
+  const corner = t.dataset.corner
+  const boxEl = t.closest<HTMLElement>('[data-box]')
+  if (t.closest('button')) return
+  if (corner && boxEl) {
+    const i = Number(boxEl.dataset.box)
+    edit = { kind: 'corner', i, corner, start: pt, orig: { ...draft.value[i]! } }
+  } else if (boxEl) {
+    const i = Number(boxEl.dataset.box)
+    edit = { kind: 'move', i, start: pt, orig: { ...draft.value[i]! } }
+  } else {
+    draft.value.push({ x: pt.x, y: pt.y, w: 0, h: 0 })
+    edit = { kind: 'draw', i: draft.value.length - 1, start: pt, orig: { x: pt.x, y: pt.y, w: 0, h: 0 } }
+  }
+  selected.value = edit.i
+  editLayer.value!.setPointerCapture(e.pointerId)
+  e.preventDefault()
+}
+function onEditMove(e: PointerEvent) {
+  if (!edit) return
+  const pt = layerPoint(e)
+  const o = edit.orig
+  const dx = pt.x - edit.start.x, dy = pt.y - edit.start.y
+  let b: Box
+  if (edit.kind === 'draw') {
+    b = { x: Math.min(pt.x, edit.start.x), y: Math.min(pt.y, edit.start.y), w: Math.abs(dx), h: Math.abs(dy) }
+  } else if (edit.kind === 'move') {
+    b = { ...o, x: clamp01(Math.min(o.x + dx, 1 - o.w)), y: clamp01(Math.min(o.y + dy, 1 - o.h)) }
+  } else {
+    let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h
+    if (edit.corner!.includes('l')) x0 = Math.min(x1 - MIN_BOX, o.x + dx)
+    if (edit.corner!.includes('r')) x1 = Math.max(x0 + MIN_BOX, o.x + o.w + dx)
+    if (edit.corner!.includes('t')) y0 = Math.min(y1 - MIN_BOX, o.y + dy)
+    if (edit.corner!.includes('b')) y1 = Math.max(y0 + MIN_BOX, o.y + o.h + dy)
+    b = { x: clamp01(x0), y: clamp01(y0), w: clamp01(x1) - clamp01(x0), h: clamp01(y1) - clamp01(y0) }
+  }
+  draft.value[edit.i] = b
+}
+function onEditUp() {
+  if (!edit) return
+  const b = draft.value[edit.i]!
+  if (edit.kind === 'draw' && (b.w < MIN_BOX || b.h < MIN_BOX)) { draft.value.splice(edit.i, 1); selected.value = -1 }
+  else if (edit.kind === 'draw') editMsg.value = `Panel ${edit.i + 1} added.`
+  edit = null
+}
+function removeBox(i: number) {
+  draft.value.splice(i, 1)
+  selected.value = Math.min(selected.value, draft.value.length - 1)
+  editMsg.value = `Panel ${i + 1} removed.`
+}
+function moveInOrder(i: number, by: number) {
+  const j = i + by
+  if (j < 0 || j >= draft.value.length) return
+  const [b] = draft.value.splice(i, 1)
+  draft.value.splice(j, 0, b!)
+  selected.value = j
+  editMsg.value = `Panel moved to position ${j + 1}.`
+}
+function sortDraft() {
+  draft.value = defaultReadingOrder(draft.value)
+  selected.value = -1
+  editMsg.value = 'Panels sorted into reading order: rows top to bottom, left to right.'
+}
+function onEditKey(e: KeyboardEvent) {
+  const i = selected.value
+  if (i < 0 || !draft.value[i]) return
+  const step = e.shiftKey ? 0.02 : 0.004
+  const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+  if (d) {
+    e.preventDefault()
+    const b = draft.value[i]!
+    draft.value[i] = normalizeBox(e.altKey
+      ? { ...b, w: Math.max(MIN_BOX, b.w + d[0]!), h: Math.max(MIN_BOX, b.h + d[1]!) }
+      : { ...b, x: clamp01(Math.min(b.x + d[0]!, 1 - b.w)), y: clamp01(Math.min(b.y + d[1]!, 1 - b.h)) })
+  }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeBox(i) }
+}
+
+const canSave = computed(() => storeState.value === 'owner')
+async function saveEdit() {
+  const s = shown.value
+  if (!s) return
+  if (!store) { editMsg.value = 'Not saved: the local database isn\'t open yet. Try again in a moment.'; return }
+  const panels = draftWhole.value ? [] : draft.value.map(normalizeBox)
+  try {
+    await savePanelMap(store, { ...s.key, wholePage: draftWhole.value || !panels.length, panels, source: 'edited', detectorVersion: s.detected.version })
+  } catch (e) {
+    editMsg.value = `Not saved: ${(e as Error).message}`
+    return
+  }
+  applyEdit(s, draftWhole.value, panels)
+  editMsg.value = 'Saved. The reader uses your panels for this page from now on.'
+}
+async function revertEdit() {
+  const s = shown.value
+  if (!s || !store) return
+  try {
+    await deletePanelMap(store, s.key.fingerprint, s.key.pageIndex)
+  } catch (e) {
+    editMsg.value = `Not changed: ${(e as Error).message}`
+    return
+  }
+  s.det = s.detected
+  s.edited = false
+  startEdit()
+  editMsg.value = 'Your panels for this page are gone; the detector\'s are used again.'
+}
+
 // --- Debug view ---
 
 const pct = (b: Box) => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` })
@@ -312,6 +494,7 @@ async function detectAll() {
         <div class="flex rounded border border-default" role="group" aria-label="View">
           <UButton :variant="mode === 'guided' ? 'solid' : 'ghost'" :aria-pressed="mode === 'guided'" @click="mode = 'guided'">Guided view</UButton>
           <UButton :variant="mode === 'debug' ? 'solid' : 'ghost'" :aria-pressed="mode === 'debug'" @click="mode = 'debug'">Debug view</UButton>
+          <UButton :variant="mode === 'edit' ? 'solid' : 'ghost'" :aria-pressed="mode === 'edit'" @click="mode = 'edit'">Fix panels</UButton>
         </div>
         <span class="text-sm text-muted">{{ source }} · page {{ index + 1 }} of {{ pages.length }}<template v-if="shown"> · {{ shown.name }}</template></span>
         <UButton v-if="mode === 'debug' && labelled.size && source.startsWith('Public')" size="sm" variant="soft" :loading="busy" @click="detectAll">Score all labelled pages</UButton>
@@ -347,6 +530,7 @@ async function detectAll() {
             <template v-if="shown">
               {{ panel < 0 ? 'Whole page' : `Panel ${panel + 1} of ${shown.det.panels.length}` }}
               <template v-if="shown.det.wholePage"> (read as a whole page)</template>
+              <template v-if="shown.edited"> · your panels</template>
             </template>
           </span>
           <UButton icon="i-lucide-zoom-out" variant="ghost" aria-label="Zoom out (minus)" @click="zoomAt(stageSize.w / 2, stageSize.h / 2, 0.8)" />
@@ -357,6 +541,10 @@ async function detectAll() {
             class="w-40" aria-label="Matte colour"
           />
         </div>
+        <p v-if="shown?.det.uncertain && !shown.edited" class="rounded border border-default p-2 text-sm" data-testid="uncertain">
+          Panels on this page couldn't be found reliably, so it's shown whole.
+          <UButton size="xs" variant="link" class="p-0" @click="mode = 'edit'">Fix panels</UButton> to set them by hand.
+        </p>
         <p class="text-sm text-muted">
           Drag to move the page, scroll to zoom, double-click a panel to zoom to it.
           Keys: right arrow or Space for the next panel, left arrow for the previous one, + and − to zoom, 0 to go back to the panel.
@@ -364,6 +552,72 @@ async function detectAll() {
       </section>
 
       <!-- Debug view -->
+      <!-- Fix panels -->
+      <section v-else-if="mode === 'edit'" aria-label="Fix panels" class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div v-if="shown" class="relative self-start">
+          <div
+            ref="editLayer" class="relative touch-none select-none"
+            :class="draftWhole ? 'cursor-not-allowed' : 'cursor-crosshair'" data-testid="edit-layer"
+            @pointerdown="onEditDown" @pointermove="onEditMove" @pointerup="onEditUp" @pointercancel="onEditUp"
+          >
+            <img :src="shown.url" :alt="`Page ${index + 1}`" class="pointer-events-none block w-full" draggable="false">
+            <template v-if="!draftWhole">
+              <div
+                v-for="(b, i) in draft" :key="i" :data-box="i"
+                class="absolute cursor-move border-4" :class="i === selected ? 'border-amber-500 bg-amber-400/10' : 'border-green-600'"
+                :style="pct(b)" data-testid="edit-box"
+              >
+                <span class="absolute top-1 left-1 bg-green-700 px-1.5 text-sm font-bold text-white">{{ i + 1 }}</span>
+                <button
+                  type="button" class="absolute top-1 right-1 rounded bg-black/70 px-1.5 text-sm text-white"
+                  :aria-label="`Remove panel ${i + 1}`" @click.stop="removeBox(i)"
+                >
+                  ×
+                </button>
+                <span
+                  v-for="c in ['tl', 'tr', 'bl', 'br']" :key="c" :data-corner="c"
+                  class="absolute size-3 bg-amber-500"
+                  :class="{ '-top-2 -left-2 cursor-nwse-resize': c === 'tl', '-top-2 -right-2 cursor-nesw-resize': c === 'tr', '-bottom-2 -left-2 cursor-nesw-resize': c === 'bl', '-right-2 -bottom-2 cursor-nwse-resize': c === 'br' }"
+                />
+              </div>
+            </template>
+            <div v-else class="pointer-events-none absolute inset-0 grid place-items-center bg-black/30">
+              <span class="rounded bg-black/80 px-3 py-1 text-white">Shown as a whole page</span>
+            </div>
+          </div>
+        </div>
+        <aside class="space-y-3 text-sm" @keydown="onEditKey">
+          <p class="text-muted">
+            Draw a box around each panel, <strong>including its balloons and captions</strong>: the reader shows each box as drawn.
+            Drag on the page to add a box, drag a box to move it, drag a corner to resize it.
+          </p>
+          <p class="sr-only" aria-live="polite">{{ editMsg }}</p>
+          <USwitch v-model="draftWhole" label="Show this page whole (no panels)" />
+          <div v-if="!draftWhole">
+            <p class="mb-1 font-semibold">Panels in reading order</p>
+            <ol class="space-y-1" data-testid="edit-list">
+              <li v-for="(b, i) in draft" :key="i" class="flex items-center gap-1">
+                <UButton size="xs" :variant="i === selected ? 'solid' : 'soft'" :aria-pressed="i === selected" @click="selected = i">
+                  Panel {{ i + 1 }}
+                </UButton>
+                <UButton size="xs" variant="ghost" icon="i-lucide-arrow-up" :aria-label="`Move panel ${i + 1} earlier`" :disabled="i === 0" @click="moveInOrder(i, -1)" />
+                <UButton size="xs" variant="ghost" icon="i-lucide-arrow-down" :aria-label="`Move panel ${i + 1} later`" :disabled="i === draft.length - 1" @click="moveInOrder(i, 1)" />
+                <UButton size="xs" variant="ghost" icon="i-lucide-trash-2" :aria-label="`Remove panel ${i + 1}`" @click="removeBox(i)" />
+              </li>
+            </ol>
+            <p v-if="!draft.length" class="text-muted">No panels yet.</p>
+            <p class="mt-1 text-xs text-muted">With a panel picked: arrows move it (Shift: further), Alt+arrows resize it, Delete removes it.</p>
+            <UButton class="mt-2" size="sm" variant="soft" :disabled="draft.length < 2" @click="sortDraft">Sort into reading order</UButton>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <UButton :disabled="!canSave" data-testid="save-panels" @click="saveEdit">Save</UButton>
+            <UButton v-if="shown?.edited" variant="soft" :disabled="!canSave" @click="revertEdit">Use the detector's panels</UButton>
+          </div>
+          <p v-if="!canSave" class="text-muted">Saving needs the local database, which another PulpFrame tab is using. Close it, or use this tab there.</p>
+          <p v-if="editMsg" class="text-muted" data-testid="edit-message">{{ editMsg }}</p>
+        </aside>
+      </section>
+
       <section v-else aria-label="Debug view" class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div v-if="shown" class="relative self-start" data-testid="debug-page">
           <img :src="shown.url" :alt="`Page ${index + 1} with detected panels`" class="block w-full">

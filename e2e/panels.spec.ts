@@ -26,7 +26,8 @@ test('the detector in the browser scores the labelled pages', async ({ page }) =
 })
 
 test('guided view moves from panel to panel with a CSS transform', async ({ page }) => {
-  await page.goto('/panels')
+  // Pirates p008 (page 19): a six-panel grid.
+  await page.goto('/panels?page=19')
   const layer = page.getByTestId('page-layer')
   const position = page.getByTestId('position')
   await expect(layer).toBeVisible({ timeout: 30_000 })
@@ -122,4 +123,45 @@ test('the guided view shows each panel with its balloons and captions', async ({
     expect(v.x + v.width).toBeGreaterThanOrEqual(d.x + d.width - 1)
     expect(v.y + v.height).toBeGreaterThanOrEqual(d.y + d.height - 1)
   }
+})
+
+test('an uncertain page is shown whole; panels fixed by hand are saved and used', async ({ page }) => {
+  // Jumbo p009 (page 3): curved, interlocking panels the detector can't find reliably.
+  await page.goto('/panels?page=3')
+  await expect(page.getByTestId('uncertain')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('position')).toContainText('read as a whole page')
+
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Fix panels' }).click()
+  const layer = page.getByTestId('edit-layer')
+  await expect(layer).toBeVisible()
+  // Start clean, then draw two panels side by side (in view: the page is taller than the window).
+  while (await page.getByTestId('edit-box').count()) await page.getByRole('button', { name: /^Remove panel 1$/ }).first().click()
+  await expect.poll(async () => (await layer.boundingBox())!.height).toBeGreaterThan(300)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const b = (await layer.boundingBox())!
+  const drawBox = async (x0: number, y0: number, x1: number, y1: number) => {
+    await page.mouse.move(b.x + b.width * x0, b.y + b.height * y0)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width * x1, b.y + b.height * y1, { steps: 4 })
+    await page.mouse.up()
+  }
+  await drawBox(0.05, 0.05, 0.45, 0.3)
+  await drawBox(0.55, 0.05, 0.95, 0.3)
+  await expect(page.getByTestId('edit-box')).toHaveCount(2)
+  await page.getByTestId('save-panels').click()
+  await expect(page.getByTestId('edit-message')).toContainText('Saved')
+
+  // After a reload the reader uses them: no notice, two panels, zoom works.
+  await page.reload()
+  await expect(page.getByTestId('position')).toContainText('your panels', { timeout: 30_000 })
+  await expect(page.getByTestId('uncertain')).toHaveCount(0)
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByTestId('position')).toContainText('Panel 1 of 2')
+
+  // And back to the detector.
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Fix panels' }).click()
+  await page.getByRole('button', { name: "Use the detector's panels" }).click()
+  await expect(page.getByTestId('edit-message')).toContainText('detector')
+  await page.reload()
+  await expect(page.getByTestId('uncertain')).toBeVisible({ timeout: 30_000 })
 })
