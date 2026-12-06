@@ -81,7 +81,7 @@ const gridKeys = [
       <section id="browsing" aria-labelledby="browsing-h" class="help-section">
         <h2 id="browsing-h">Finding comics</h2>
         <ul>
-          <li><strong>Home</strong> shows the comics you're reading and the ones added most recently.</li>
+          <li><strong>Home</strong> shows the comics you're reading, the next issue of each series you've finished one of (<strong>Up next</strong>), and the ones added most recently.</li>
           <li>A comic you've read to the last page has a green check in its cover's corner. A bar along the bottom of the cover shows how far you are in one you're reading.</li>
           <li><strong>All comics</strong>, and each library, can be searched by title, series, number or year, filtered (unread, in progress, finished), and grouped by series or by folder.</li>
           <li>Series and issue numbers come from the comic's <code>ComicInfo.xml</code> when it has one, otherwise from the file name, such as <code>Conan the Barbarian 012 (1971).cbz</code>.</li>
@@ -98,6 +98,7 @@ const gridKeys = [
           <li><strong>Two pages</strong> shows pages side by side. The cover, and wide pages (a spread scanned as one image), are shown alone.</li>
           <li><strong>Right to left</strong> is for manga. The left arrow key, the left part of the page and the left button go on to the next page; a spread has the earlier page on the right. PulpFrame turns it on by itself for comics whose ComicInfo.xml says they're manga, and remembers your choice for each comic.</li>
           <li><strong>Pages</strong> shows every page as a thumbnail; the slider at the bottom jumps too.</li>
+          <li>At the last page, <strong>Next:</strong> opens the next issue of the series.</li>
           <li>Your defaults for these are in <NuxtLink to="/settings" class="text-primary underline">Settings</NuxtLink>.</li>
         </ul>
       </section>

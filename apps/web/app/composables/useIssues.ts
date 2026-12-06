@@ -28,6 +28,41 @@ export function queryIssues(store: Store, where = '1', params: unknown[] = [], o
     WHERE ${where} ORDER BY ${order}${limit ? ` LIMIT ${Math.floor(limit)}` : ''}`, params)
 }
 
+/** The order of issues within a series. */
+const SERIES_ORDER = 'i.volume, CAST(i.number AS REAL), i.number, i.year, i.file_name COLLATE NOCASE, i.id'
+
+/**
+ * The issue after this one in its series (Phase 5): by volume, number, year,
+ * then file name, across all libraries. Null without a series or at its end.
+ * Another copy of the same comic (same fingerprint) is skipped.
+ */
+export async function nextInSeries(store: Store, issue: { id: number, series: string | null, fingerprint: string | null }): Promise<IssueCard | null> {
+  if (!issue.series) return null
+  const all = await queryIssues(store, 'i.series = ? COLLATE NOCASE', [issue.series], SERIES_ORDER)
+  const at = all.findIndex(i => i.id === issue.id)
+  if (at === -1) return null
+  return all.slice(at + 1).find(i => !issue.fingerprint || i.fingerprint !== issue.fingerprint) ?? null
+}
+
+/**
+ * "Up next" on Home: for the series you've finished an issue of most recently,
+ * the next issue if you haven't started it. One per series, newest first.
+ */
+export async function upNext(store: Store, limit = 12): Promise<IssueCard[]> {
+  const finished = await queryIssues(store, 'p.finished = 1 AND i.series IS NOT NULL', [], 'p.updated_at DESC', 60)
+  const out: IssueCard[] = []
+  const series = new Set<string>()
+  for (const f of finished) {
+    const key = f.series!.toLowerCase()
+    if (series.has(key)) continue
+    series.add(key)
+    const next = await nextInSeries(store, f)
+    if (next && !next.finished && !next.page_index && !out.some(o => o.id === next.id)) out.push(next)
+    if (out.length >= limit) break
+  }
+  return out
+}
+
 /** "Conan the Barbarian #12 (1971)", or the title, or the file name. */
 export function issueName(i: Pick<IssueCard, 'series' | 'number' | 'title' | 'year' | 'file_name'>): string {
   if (i.series) return `${i.series}${i.number !== null ? ` #${i.number}` : ''}${i.year ? ` (${i.year})` : ''}`

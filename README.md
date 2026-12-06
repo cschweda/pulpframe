@@ -14,7 +14,7 @@ PulpFrame is a free, open-source comic book library and reader that runs entirel
 - **See what you've read.** A comic read to its last page gets a check in its cover's corner, and one in progress shows a bar.
 - **A menu on every cover.** Right-click a cover (or press Shift+F10) to mark it read, remove it from PulpFrame while keeping the file, or delete the file from your disk after a warning.
 
-> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done, though frame view is out of the app for now (below); Phase 4 (the desktop app) is done, and v0.1.0 was the first release. Phase 5 (sync and manga, [plan](docs/phase5-plan.md)) has begun: right-to-left reading is in. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
+> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done, though frame view is out of the app for now (below); Phase 4 (the desktop app) is done, and v0.1.0 was the first release. Phase 5 (sync and manga, [plan](docs/phase5-plan.md)) has begun: right-to-left reading and the next issue are in. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
 
 ## Frame view is on hold
 

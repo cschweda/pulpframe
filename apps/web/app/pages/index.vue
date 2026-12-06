@@ -3,6 +3,7 @@ useHead({ title: 'Home · PulpFrame' })
 const cat = useCatalog()
 const recent = ref<IssueCard[]>([])
 const reading = ref<IssueCard[]>([])
+const next = ref<IssueCard[]>([])
 const unread = ref(0)
 
 async function load() {
@@ -13,6 +14,7 @@ async function load() {
     // Started, not finished, most recently read first.
     queryIssues(s, 'p.page_index > 0 AND p.finished = 0', [], 'p.updated_at DESC', 12),
   ])
+  next.value = await upNext(s)
   unread.value = (await s.query<{ n: number }>(`SELECT count(*) AS n FROM issue i LEFT JOIN progress p ON p.fingerprint = i.fingerprint WHERE p.fingerprint IS NULL OR (p.page_index = 0 AND p.finished = 0)`))[0]?.n ?? 0
 }
 watch(cat.version, load, { immediate: true })
@@ -74,6 +76,10 @@ async function tryDemo() {
       <section v-if="reading.length" aria-labelledby="reading-heading" class="mb-8">
         <h2 id="reading-heading" class="mb-3 text-lg font-semibold">Continue reading</h2>
         <CoverGrid :issues="reading" label="Continue reading" />
+      </section>
+      <section v-if="next.length" aria-labelledby="next-heading" class="mb-8">
+        <h2 id="next-heading" class="mb-3 text-lg font-semibold">Up next</h2>
+        <CoverGrid :issues="next" label="Up next" />
       </section>
       <section v-if="recent.length" aria-labelledby="recent-heading" class="mb-8">
         <h2 id="recent-heading" class="mb-3 text-lg font-semibold">Recently added</h2>

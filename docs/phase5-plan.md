@@ -11,7 +11,10 @@ From `design.md` §10: progress following you between computers (export and impo
      - Right to left, every control turns toward its own edge: ← and H go on, → and L go back, the left third of the page goes on, the left button is **Next page**, and the slider runs from the right.
      - Page Up, Page Down and Space keep meaning back and on.
    - **Layout:** a spread puts the earlier page on the right, and the page overview runs right to left.
-2. **Next issue.** At the last page, offer the next issue of the same series (by number, then year), and show "Up next" on Home for series you're reading.
+2. **Next issue.** **Done.**
+   - At the last page, a **Next:** button opens the next issue of the series, ordered by volume, number, year, then file name, across all libraries, skipping another copy of the same comic. Screen readers hear it too.
+   - Home's **Up next** shows the next unstarted issue of each series you've finished one of, newest first.
+   - On the way: leaving the reader now saves your place at once and refreshes the covers. Before, the library you went back to could still show the comic as unread.
 3. **Progress file.** Save just your progress (pages reached, finished, reading direction) as a small file, and load one from another computer. Unlike a backup restore, this **merges**: for each comic the newer entry wins, and nothing else is replaced. This works between any two copies of PulpFrame (browser or desktop) with no server.
 4. **Sync service (opt-in).** Needs the site on the droplet; design in `design.md` §14, decision 1.
    - **Identity:** an anonymous sync code, a long random key shown once and entered on the second computer. No email, no account.

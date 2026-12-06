@@ -275,6 +275,11 @@ async function setRead(c: ComicRef, read: boolean) {
   announce(`${c.name} marked as ${read ? 'read' : 'unread'}.`)
 }
 
+/** Something in the catalog changed (progress, say): pages showing covers load again. */
+function changed() {
+  version.value++
+}
+
 /** One click for every library that needs permission again (design.md §6). In the desktop app: look for missing folders again. */
 async function reconnect() {
   const kind = native ? 'native' : 'fsa'
@@ -332,7 +337,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    folderMode, folderPaths: readonly(folderPaths), start, scan, hideComic, hiddenCount, showHidden, canDeleteFile, deleteComicFile, setRead, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
+    folderMode, folderPaths: readonly(folderPaths), start, scan, changed, hideComic, hiddenCount, showHidden, canDeleteFile, deleteComicFile, setRead, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
     store: () => store,
     sourceFor,
     reader: getReader,

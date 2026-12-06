@@ -189,3 +189,38 @@ test('right to left: arrows, clicks and buttons mirror; spreads read right to le
   await expect(page.getByTestId('position')).toHaveText(/of 11/, { timeout: 20_000 })
   await expect(page.getByTestId('rtl-switch')).toHaveAttribute('aria-checked', 'true')
 })
+
+/** Phase 5: at the last page, the next issue of the series; on Home, Up next. */
+test('next issue: offered at the last page, and on Home as Up next', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/spike')
+  await clearApp(page)
+  await makeLibrary(page)
+  await gotoApp(page, '/')
+  await page.getByTestId('empty-home').getByRole('button', { name: 'Add a library…' }).click()
+  await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
+  await page.getByTestId('cover-card').filter({ hasText: 'Conan the Barbarian #1' }).click()
+  await expect(page.getByTestId('position')).toHaveText('Page 1 of 11', { timeout: 20_000 })
+  await expect(page.getByTestId('next-issue')).toHaveCount(0)
+
+  await page.getByTestId('stage').focus()
+  await page.keyboard.press('End')
+  await expect(page.getByTestId('next-issue')).toHaveText('Next: Conan the Barbarian #2 (1971)')
+  await expect(page.getByTestId('announce')).toContainText('Next: Conan the Barbarian #2')
+  await page.getByTestId('next-issue').click()
+  await expect(page.getByTestId('reader-title')).toHaveText('Conan the Barbarian #2 (1971)')
+  await expect(page.getByTestId('position')).toHaveText(/^Page 1 of/, { timeout: 20_000 })
+
+  // The last issue of a series offers nothing.
+  await page.getByTestId('stage').focus()
+  await page.keyboard.press('End')
+  await expect(page.getByTestId('position')).toHaveText(/Page (\d+) of \1|Pages/)
+  await expect(page.getByTestId('next-issue')).toHaveCount(0)
+
+  // Home: #1 is finished and #2 is now finished too, so nothing is up next. Mark #2 unread from its menu.
+  await page.getByRole('link', { name: 'Back to the library' }).click()
+  await page.getByTestId('cover-card').filter({ hasText: 'Conan the Barbarian #2' }).click({ button: 'right' })
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Mark as unread' }).click()
+  await page.getByRole('link', { name: 'Home' }).first().click()
+  await expect(page.getByRole('list', { name: 'Up next' }).getByTestId('cover-card')).toHaveText([/Conan the Barbarian #2/])
+})

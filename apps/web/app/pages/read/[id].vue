@@ -9,7 +9,8 @@ import { type ComicFile, toBlob } from '@pulpframe/core'
 import { orderPages, type PageRef } from '@pulpframe/archive'
 import type { LibraryRef } from '@pulpframe/sources'
 
-definePageMeta({ layout: 'reader' })
+// A fresh reader for each comic, also when Next goes from one /read/ page to another.
+definePageMeta({ layout: 'reader', key: route => route.path })
 
 interface IssueRow { id: number, library_id: string, rel_path: string, file_name: string, format: string, series: string | null, number: string | null, title: string | null, year: number | null, fingerprint: string | null, page_count: number | null }
 
@@ -244,6 +245,14 @@ async function prev() {
 }
 const atEnd = computed(() => (shown.value.at(-1) ?? 0) >= n.value - 1)
 
+// The next issue of the series, offered at the last page (Phase 5).
+const nextIssue = ref<IssueCard | null>(null)
+watch(issue, async (i) => {
+  const s = cat.store()
+  nextIssue.value = i && s ? await nextInSeries(s, i) : null
+})
+watch(atEnd, (end) => { if (end && nextIssue.value) cat.announce(`Last page. Next: ${issueName(nextIssue.value)}.`) })
+
 /** The next 3 pages, decoded ahead so turning is instant (§7.1); far pages are let go. */
 function preload() {
   const last = shown.value.at(-1) ?? at.value
@@ -257,17 +266,19 @@ function preload() {
 // --- Progress (by fingerprint, so it survives renames and moves: §5) ---
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+/** Write the place reached now (values taken at the call, so it works while leaving). */
+function writeProgress(): Promise<void> {
+  const fp = issue.value?.fingerprint
+  const s = cat.store()
+  if (!fp || !s || state.value !== 'ready') return Promise.resolve()
+  return s.exec(`INSERT INTO progress (fingerprint, page_index, panel_index, mode, finished, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (fingerprint) DO UPDATE SET page_index = excluded.page_index, panel_index = excluded.panel_index, mode = excluded.mode,
+      finished = MAX(progress.finished, excluded.finished), updated_at = excluded.updated_at`,
+  [fp, at.value, null, 'page', atEnd.value ? 1 : 0, new Date().toISOString()])
+}
 function saveProgress() {
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(async () => {
-    const fp = issue.value?.fingerprint
-    const s = cat.store()
-    if (!fp || !s) return
-    await s.exec(`INSERT INTO progress (fingerprint, page_index, panel_index, mode, finished, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (fingerprint) DO UPDATE SET page_index = excluded.page_index, panel_index = excluded.panel_index, mode = excluded.mode,
-        finished = MAX(progress.finished, excluded.finished), updated_at = excluded.updated_at`,
-    [fp, at.value, null, 'page', atEnd.value ? 1 : 0, new Date().toISOString()])
-  }, 400)
+  saveTimer = setTimeout(() => void writeProgress(), 400)
 }
 
 // --- Input ---
@@ -352,7 +363,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   document.removeEventListener('fullscreenchange', onFs)
   clearTimeout(saveTimer)
-  saveProgress()
+  // Now, not after a delay, and then tell the pages showing covers: they were drawn before this landed.
+  void writeProgress().then(() => cat.changed())
   for (const u of urls.values()) URL.revokeObjectURL(u)
   if (comicId) void cat.reader().close(comicId)
 })
@@ -513,6 +525,12 @@ function pick(i: number) {
         <span class="w-12 text-right text-sm tabular-nums" data-testid="zoom-percent">{{ Math.round(zoom * 100) }}%</span>
       </div>
       <span class="w-36 text-right text-sm tabular-nums" data-testid="position">{{ position }}</span>
+      <UButton
+        v-if="atEnd && nextIssue" :to="`/read/${nextIssue.id}`" icon="i-lucide-book-open" color="primary" size="sm"
+        class="max-w-56" :ui="{ label: 'truncate' }" data-testid="next-issue"
+      >
+        Next: {{ issueName(nextIssue) }}
+      </UButton>
     </footer>
 
     <UModal v-model:open="pagesOpen" title="Pages" :ui="{ content: 'max-w-5xl' }">
