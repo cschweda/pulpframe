@@ -110,7 +110,7 @@ Newest first. Each audit has two sides: a red team that attacks the app as it st
 
 <!-- Newest first. A new audit goes above this one as <details open>; take "open" off the one below it, so only the newest is expanded. -->
 <details open>
-<summary><strong>6 December 2026: red/blue audit of v0.1.1</strong> (32 findings: 30 fixed in v0.1.2, 1 accepted, 1 open)</summary>
+<summary><strong>6 December 2026: red/blue audit of v0.1.1</strong> (32 findings: 31 fixed, 1 accepted)</summary>
 
 Four attackers, each told to be ruthless, went after one area each:
 - **malicious archives:** CBZ, CBR, CB7 and collections;
@@ -118,7 +118,7 @@ Four attackers, each told to be ruthless, went after one area each:
 - **the data layer and the UI:** backups, settings, the demo manifest;
 - **the desktop app's bridge to the disk.**
 
-They ran every attack against the real code, in Chromium or under the unit tests, unless it says *reasoned*. Fixed in v0.1.2.
+They ran every attack against the real code, in Chromium or under the unit tests, unless it says *reasoned*. Fixed in v0.1.2, except P6, which was fixed when the site went up.
 
 **Malicious comics**
 
@@ -139,7 +139,7 @@ They ran every attack against the real code, in Chromium or under the unit tests
 | P3 | A PDF whose object stream needs itself to be read made "Opening…" wait for ever. | Medium | Caught at once. Opening any comic is time-limited, and then the worker is restarted. |
 | P4 | 87 KB of PDF declared a million pages. | Medium | At most 5,000 pages, counted while the page tree is read. |
 | P5 | pdf.js had no size limits: a page 1 pt wide asked for a canvas no browser can make, and 4 million drawing operations never finished. | Low | The canvas is capped at 16.7 million pixels and images at 100 million pixels. A page that takes over 30 s is cancelled. |
-| P6 | The website sends no Content Security Policy (the desktop app has a strict one). | Low | **Open:** to be set as headers on the server when the site goes live. No way to run script was found. |
+| P6 | The website sends no Content Security Policy (the desktop app has a strict one). | Low | Fixed after the audit: every page carries a strict policy (`scripts/csp.mjs`, with Nuxt's inline scripts allowed by hash), and Nginx adds `frame-ancestors 'none'` and the other headers (`deploy/nginx.conf`). No way to run script was found. |
 
 **Backups, settings and the demo**
 
