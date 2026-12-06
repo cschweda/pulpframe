@@ -10,12 +10,6 @@ export interface ReaderSettings {
   wideAlone: boolean
   /** The page background. */
   background: 'dark' | 'black' | 'light'
-  /** Whole pages, or frame by frame (design.md §7.2). */
-  view: 'page' | 'panels'
-  /** Frame view: what covers the page around the current panel. */
-  matte: 'black' | 'white' | 'blur'
-  /** Frame view: show each new page whole before its first panel. */
-  wholeFirst: boolean
   /**
    * Letter and number keys as shortcuts (V, E, F, H, L, +, −, 0). Off for
    * speech input, where a spoken word can type them (WCAG 2.1.4). Arrows,
@@ -24,7 +18,7 @@ export interface ReaderSettings {
   letterKeys: boolean
 }
 
-export const DEFAULT_READER: ReaderSettings = { fit: 'page', spread: 'single', wideAlone: true, background: 'dark', view: 'page', matte: 'black', wholeFirst: true, letterKeys: true }
+export const DEFAULT_READER: ReaderSettings = { fit: 'page', spread: 'single', wideAlone: true, background: 'dark', letterKeys: true }
 
 export interface StorageSettings {
   /** The extracted-page cache's limit, in GB (design.md §14 #4). */

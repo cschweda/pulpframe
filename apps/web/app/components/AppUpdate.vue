@@ -2,7 +2,7 @@
 /**
  * Offline support (Phase 3): says once when PulpFrame works offline, and offers
  * a new version when one is ready. The update waits for the reader: reloading
- * by itself could interrupt a page or an unsaved panel correction. Shown in the
+ * by itself could interrupt the page being read. Shown in the
  * notices under each page's title, never over the content (WCAG 2.4.11).
  */
 const pwa = useNuxtApp().$pwa

@@ -4,14 +4,18 @@
 
 **Read your comics frame by frame.**
 
-PulpFrame is a free, open-source comic book library and reader that runs entirely in your browser. Point it at your folders of comics (and old pulp magazines), then read them page by page or in a guided, panel-by-panel frame view, in full color.
+PulpFrame is a free, open-source comic book library and reader that runs entirely in your browser. Point it at your folders of comics (and old pulp magazines), then read them page by page in full color, zooming in as close as you like.
 
 - **Your files never leave your computer.** PulpFrame reads comics straight from your disk. Nothing is uploaded, and reading needs no account. (Optional sync, planned for later, will carry only small progress data and never comic files.)
 - **Multiple libraries.** Add as many folders as you like.
 - **Formats:** CBZ, CBR, CB7, PDF and folders of images.
-- **Frame view that remembers.** Panels are detected once, cached, and can be corrected by hand.
+- **Zoom that stays out of the way.** The mouse wheel, a pinch or `+` and `−` zoom at the pointer, on one page or a two-page spread, and the zoom shows at the bottom. The wheel never turns the page.
 
-> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done; Phase 4 (the desktop app) is done, and v0.1.0 is the first release. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
+> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done, though frame view is out of the app for now (below); Phase 4 (the desktop app) is done, and v0.1.0 is the first release. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
+
+## Frame view is on hold
+
+Phase 2 built a guided, panel-by-panel frame view: panels found automatically, read one at a time, and corrected by hand. In real comics it was too hit-and-miss to be pleasant: panel shapes vary too much, and moving across a page panel by panel went wrong too often. So it's out of the app for now, along with fixing panels and panel-map files, and reading is page by page with good zoom instead. The panel detector itself stays in `packages/panels`, with its test set and scoring, and its saved maps stay in the database, so frame view can come back once it's reliable.
 
 ## Get PulpFrame
 
@@ -49,12 +53,11 @@ The droplet also runs a few small services around the reader:
 
 - **Demo library** (Phase 1): a handful of public-domain comics and pulps so you can try PulpFrame before connecting your own folders.
 - **Privacy-friendly analytics** (Phase 1): anonymous page views only, self-hosted.
-- **Sync** (Phase 5, opt-in): carries your reading progress and panel corrections between computers. It stores only small progress data, never comic files.
-- **Shared panel maps** (later, opt-in): share corrected panel layouts so others with the same scan get accurate frame view. Only panel coordinates are stored.
+- **Sync** (Phase 5, opt-in): carries your reading progress between computers. It stores only small progress data, never comic files.
 
 ## Docs
 
-- **Using PulpFrame:** the Help page in the app (`/help`): libraries, reading, frame view, fixing panels, keyboard shortcuts, backups, browsers, privacy. It works offline and matches the version you run.
+- **Using PulpFrame:** the Help page in the app (`/help`): libraries, reading, keyboard shortcuts, backups, browsers, privacy. It works offline and matches the version you run.
 - [Design document](docs/design.md)
 - Plans and results: [Phase 0](docs/phase0-results.md), [Phase 1](docs/phase1-plan.md), [Phase 2](docs/phase2-plan.md), [Phase 3](docs/phase3-plan.md), [Phase 4](docs/phase4-plan.md)
 - [Accessibility: the WCAG 2.2 AA audit](docs/accessibility.md)

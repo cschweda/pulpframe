@@ -11,8 +11,6 @@ const contents = [
   { id: 'libraries', title: 'Libraries and folders' },
   { id: 'browsing', title: 'Finding comics' },
   { id: 'reading', title: 'Reading' },
-  { id: 'frames', title: 'Frame view' },
-  { id: 'fixing', title: 'Fixing panels' },
   { id: 'keys', title: 'Keyboard shortcuts' },
   { id: 'backups', title: 'Backups and moving to another browser' },
   { id: 'browsers', title: 'Browsers and offline use' },
@@ -22,27 +20,19 @@ const contents = [
 ]
 
 const readerKeys = [
-  ['→, Page Down, L', 'Next page, or next panel in frame view'],
-  ['←, Page Up, H', 'Previous page or panel'],
+  ['→, Page Down, L', 'Next page'],
+  ['←, Page Up, H', 'Previous page'],
   ['Space, Shift+Space', 'Next or previous; a tall page scrolls first'],
   ['Home, End', 'First or last page'],
-  ['V', 'Frame view on or off'],
-  ['E', 'Fix the panels on this page'],
-  ['+, −, 0', 'Frame view: zoom in, zoom out, back to the panel'],
+  ['+, −, 0', 'Zoom in, zoom out, back to the fit size (100%)'],
   ['F', 'Full screen'],
-  ['Escape', 'Leave full screen, close the panel editor, or go back to the library'],
+  ['Escape', 'Leave full screen, or go back to the library'],
 ]
 const gridKeys = [
   ['Arrow keys', 'Move between covers'],
   ['Home, End', 'First or last cover in the row (with Ctrl: in the whole list)'],
   ['Page Up, Page Down', 'A screen up or down'],
   ['Enter', 'Open the comic'],
-]
-const editorKeys = [
-  ['Arrow keys', 'Move the picked panel (Shift: further)'],
-  ['Alt + arrow keys', 'Make the picked panel bigger or smaller'],
-  ['Delete, Backspace', 'Remove the picked panel'],
-  ['Escape', 'Close the editor'],
 ]
 </script>
 
@@ -51,7 +41,7 @@ const editorKeys = [
     <div class="mx-auto max-w-3xl space-y-10 pb-16">
       <div>
         <p class="text-muted">
-          PulpFrame reads the comics on your own computer, page by page or panel by panel. Nothing is uploaded.
+          PulpFrame reads the comics on your own computer, page by page, zooming in as close as you like. Nothing is uploaded.
         </p>
         <nav aria-labelledby="contents-heading" class="mt-6 rounded-lg border border-default p-4">
           <h2 id="contents-heading" class="font-semibold">Contents</h2>
@@ -78,7 +68,7 @@ const editorKeys = [
         <ul>
           <li><strong>Rescan</strong> looks for new, changed, moved and deleted files. Comics that haven't changed aren't read again, so a rescan is quick.</li>
           <li><strong>Remove</strong> only takes the library out of PulpFrame. Your files are never touched, and your place in each comic is kept, so adding the folder again brings it all back.</li>
-          <li>Moved or renamed a file? PulpFrame recognizes a comic by its content, not its name, so your progress and panel corrections follow it.</li>
+          <li>Moved or renamed a file? PulpFrame recognizes a comic by its content, not its name, so your progress follows it.</li>
           <li>A file that can't be read (damaged, or not really a comic) is listed after the scan with the reason. The rest of the library still works.</li>
         </ul>
         <p>Chrome and Edge remember your folders. After the browser restarts they may ask for your OK again: one <strong>Reconnect libraries</strong> click covers them all. The desktop app never needs to ask.</p>
@@ -96,7 +86,9 @@ const editorKeys = [
       <section id="reading" aria-labelledby="reading-h" class="help-section">
         <h2 id="reading-h">Reading</h2>
         <ul>
-          <li>Turn pages with the arrow keys, the buttons at the bottom, the mouse wheel, or by clicking the left or right part of the page.</li>
+          <li>Turn pages with the arrow keys, the buttons at the bottom, or by clicking the left or right part of the page.</li>
+          <li>The mouse wheel zooms, at the pointer; it never turns the page. So do <kbd>+</kbd> and <kbd>−</kbd>, the zoom buttons at the bottom, and a trackpad pinch. The bottom bar shows the zoom, where 100% is the fit size. It works the same on one page or two side by side.</li>
+          <li>Drag to move around a zoomed page; <kbd>0</kbd> goes back to the fit size. Turning the page goes back to it too.</li>
           <li><strong>Fit</strong> sizes the page to the screen, to its width, to its height, or at 100%.</li>
           <li><strong>Two pages</strong> shows pages side by side. The cover, and wide pages (a spread scanned as one image), are shown alone.</li>
           <li><strong>Pages</strong> shows every page as a thumbnail; the slider at the bottom jumps too.</li>
@@ -104,35 +96,10 @@ const editorKeys = [
         </ul>
       </section>
 
-      <section id="frames" aria-labelledby="frames-h" class="help-section">
-        <h2 id="frames-h">Frame view</h2>
-        <p>Frame view shows one panel at a time, with its balloons and captions, as large as the screen allows. Turn it on with the <strong>Panels</strong> switch or the <kbd>V</kbd> key.</p>
-        <ul>
-          <li>Next and Previous move panel by panel. After the last panel comes the next page, shown whole first and then panel by panel (Settings can skip the whole page).</li>
-          <li>Double-click a panel to go to it. Zoom with the buttons at the bottom, <kbd>+</kbd> and <kbd>−</kbd>, the mouse wheel or a pinch; drag to look around; <kbd>0</kbd> goes back to the panel.</li>
-          <li><strong>Matte</strong> sets what covers the rest of the page: black, white, or the page blurred.</li>
-          <li>Pages with no clear panels (covers, ads, letters pages, text pages) are shown whole.</li>
-          <li>PulpFrame finds the panels itself the first time a page is shown, and remembers them. It's tuned for older scanned comics, but it won't always be right: that's what fixing panels is for.</li>
-        </ul>
-      </section>
-
-      <section id="fixing" aria-labelledby="fixing-h" class="help-section">
-        <h2 id="fixing-h">Fixing panels</h2>
-        <p>On a page where frame view gets the panels wrong, choose <strong>Fix panels</strong> (or press <kbd>E</kbd>).</p>
-        <ul>
-          <li>Draw a box around each panel, <strong>including its balloons and captions</strong>. Drag on the page to add a box, drag a box to move it, drag a corner to resize it.</li>
-          <li>Without dragging: <strong>Add a panel</strong>, pick it in the list, then use the move and size buttons, or the arrow keys.</li>
-          <li>The list gives the reading order; move panels earlier or later, or <strong>Sort into reading order</strong>.</li>
-          <li><strong>Show this page whole</strong> is for pages that shouldn't be split.</li>
-          <li><strong>Save</strong> and frame view uses your panels at once, from then on. <strong>Use the detector's panels</strong> undoes your correction.</li>
-        </ul>
-        <p>Corrections are kept by each comic's content, so they survive renaming and moving the file. <strong>Save this comic's panels as a file</strong> shares them; Settings saves or loads all of them.</p>
-      </section>
-
       <section id="keys" aria-labelledby="keys-h" class="help-section">
         <h2 id="keys-h">Keyboard shortcuts</h2>
         <p>Everything in PulpFrame works from the keyboard. If you use speech input, you can turn off the single-letter shortcuts in <NuxtLink to="/settings" class="text-primary underline">Settings</NuxtLink>; the arrow keys and the rest keep working.</p>
-        <template v-for="t in [{ caption: 'In the reader', rows: readerKeys }, { caption: 'In a grid of covers', rows: gridKeys }, { caption: 'In the panel editor', rows: editorKeys }]" :key="t.caption">
+        <template v-for="t in [{ caption: 'In the reader', rows: readerKeys }, { caption: 'In a grid of covers', rows: gridKeys }]" :key="t.caption">
           <table class="w-full text-left text-sm">
             <caption class="mb-1 text-left font-semibold">{{ t.caption }}</caption>
             <thead class="sr-only"><tr><th scope="col">Keys</th><th scope="col">Does</th></tr></thead>
@@ -148,10 +115,9 @@ const editorKeys = [
 
       <section id="backups" aria-labelledby="backups-h" class="help-section">
         <h2 id="backups-h">Backups and moving to another browser</h2>
-        <p>Your progress, panel corrections, settings and the catalog live in this browser. In <NuxtLink to="/settings" class="text-primary underline">Settings</NuxtLink>:</p>
+        <p>Your progress, settings and the catalog live in this browser. In <NuxtLink to="/settings" class="text-primary underline">Settings</NuxtLink>:</p>
         <ul>
           <li><strong>Save a backup</strong> downloads all of it as one file; <strong>Restore a backup…</strong> puts it back, here or in another browser. Your comic files aren't in it.</li>
-          <li><strong>Panel maps</strong> saves or loads just the panel corrections, to share them or merge them with another browser's.</li>
           <li><strong>Keep my data</strong> asks the browser not to clear PulpFrame's storage when space runs low.</li>
           <li>RAR and 7z comics are unpacked once into a cache so pages turn quickly; set its size or clear it under <strong>Storage</strong>.</li>
         </ul>
@@ -175,7 +141,7 @@ const editorKeys = [
           <li>It remembers your folders by their place on disk, so it never asks to reconnect or to pick a folder again.</li>
           <li>A library on a drive that isn't plugged in says so. Plug the drive in and choose <strong>Look again</strong>; your place is kept.</li>
           <li>Your catalog, progress and corrections are kept in the app's own data folder, not in a browser. A backup from the app can be restored in a browser, and the other way round.</li>
-          <li>Saving a backup or panel maps asks where to put the file.</li>
+          <li>Saving a backup asks where to put the file.</li>
           <li>It needs no network at all: it makes no requests of its own, and its demo comic comes with it.</li>
         </ul>
         <p>The Windows and Linux apps are on PulpFrame's GitHub releases page. The Windows installer isn't signed yet, so if Windows says it protected your PC, choose <strong>More info</strong>, then <strong>Run anyway</strong>. There's no Mac download yet, as a Mac app from the internet has to be signed with a paid Apple account; until then, the Mac app builds on your own Mac with one command (see the README).</p>
@@ -188,7 +154,7 @@ const editorKeys = [
 
       <section id="accessibility" aria-labelledby="accessibility-h" class="help-section">
         <h2 id="accessibility-h">Accessibility</h2>
-        <p>PulpFrame aims to meet WCAG 2.2 at level AA: it works by keyboard, with screen readers, in light and dark, and without animation when your system asks for reduced motion. Pages are scanned images, so a screen reader hears "Page 3 of 22" or "Panel 2 of 5" rather than what the page shows.</p>
+        <p>PulpFrame aims to meet WCAG 2.2 at level AA: it works by keyboard, with screen readers, in light and dark, and without animation when your system asks for reduced motion. Pages are scanned images, so a screen reader hears "Page 3 of 22" rather than what the page shows.</p>
         <p>Something in the way? Please <a href="https://github.com/cschweda/pulpframe/issues" class="text-primary underline">open an issue</a>.</p>
       </section>
     </div>

@@ -73,7 +73,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('searchbox', { name: 'Search comics' }).fill('nothing matches this')
     await s('all-no-match')
 
-    // Reader: page view, spread, frame view, the editor.
+    // Reader: page view, then zoomed in.
     await gotoApp(page, '/all')
     await page.getByTestId('cover-card').filter({ hasText: 'Pepper and Carrot' }).click()
     const position = page.getByTestId('position')
@@ -82,15 +82,9 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.keyboard.press('ArrowRight')
     await expect(position).toHaveText(/Page 3 of/)
     await s('reader-page')
-    await page.keyboard.press('v')
-    await expect(page.getByTestId('panel-position')).toHaveText('3 panels', { timeout: 30_000 })
-    await page.keyboard.press('ArrowRight')
-    await expect(page.getByTestId('panel-position')).toHaveText('Panel 1 of 3')
-    await s('reader-frames')
-    await page.keyboard.press('e')
-    await expect(page.getByRole('region', { name: 'Fix panels' }).getByTestId('edit-box')).toHaveCount(3)
-    await s('reader-editor')
-    await page.keyboard.press('Escape')
+    await page.getByTestId('page-zoom-in').click()
+    await expect(page.getByTestId('zoom-percent')).toHaveText('125%')
+    await s('reader-zoomed')
 
     await gotoApp(page, '/')
     await expect(page.getByRole('list', { name: 'Continue reading' })).toBeVisible({ timeout: 20_000 })
@@ -101,7 +95,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await s('help')
 
     await gotoApp(page, '/settings')
-    await expect(page.getByTestId('map-count')).toContainText(/\d/)
+    await expect(page.getByTestId('cache-info')).toBeVisible()
     await s('settings')
 
     // Firefox and Safari: the folder to pick again.

@@ -74,3 +74,59 @@ test('read a comic: keys, clicks, spreads, overview, progress and resume', async
   await page.getByTestId('cover-card').filter({ hasText: 'Weird Tales' }).click()
   await expect(position).toHaveText(/Page 1 of \d+/, { timeout: 20_000 })
 })
+
+/** The mouse wheel always zooms in page view, at the pointer; it never turns the page. Drag moves a zoomed page. */
+test('page view: the wheel zooms and never turns; drag moves; 0 and turning go back to the fit', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('/spike')
+  await clearApp(page)
+  await makeLibrary(page)
+  await gotoApp(page, '/')
+  await page.getByTestId('empty-home').getByRole('button', { name: 'Add a library…' }).click()
+  await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
+  await page.getByTestId('cover-card').filter({ hasText: 'Conan the Barbarian #1' }).click()
+  const position = page.getByTestId('position')
+  await expect(position).toHaveText('Page 1 of 11', { timeout: 20_000 })
+  const img = page.getByTestId('page-image')
+  await expect(img).toHaveJSProperty('complete', true)
+  const fitWidth = (await img.boundingBox())!.width
+
+  // Wheel down and up: zoom, never a page turn.
+  const stage = page.getByTestId('stage')
+  const box = (await stage.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(async () => (await img.boundingBox())!.width).toBeGreaterThan(fitWidth * 1.3)
+  await page.mouse.wheel(0, 600)
+  await page.mouse.wheel(0, 600)
+  await expect.poll(async () => (await img.boundingBox())!.width).toBeLessThan(fitWidth)
+  await expect(position).toHaveText('Page 1 of 11')
+
+  // 0 goes back to the fit size.
+  await page.getByTestId('page-zoom-in').click()
+  await expect(page.getByTestId('page-zoom-reset')).toHaveCount(1)
+  await page.keyboard.press('0')
+  await expect(page.getByTestId('page-zoom-reset')).toHaveCount(0)
+  await expect.poll(async () => (await img.boundingBox())!.width).toBeCloseTo(fitWidth, 0)
+
+  // Zoomed in (on Fit width, as the test pages are small), a drag moves the page and doesn't turn it.
+  await page.getByRole('combobox', { name: 'Fit' }).click()
+  await page.getByRole('option', { name: 'Fit width' }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, -400)
+  const scrolled = () => stage.evaluate(el => el.scrollLeft + el.scrollTop)
+  await expect.poll(() => stage.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  const before = await scrolled()
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.7)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4, { steps: 5 })
+  await page.mouse.up()
+  expect(await scrolled()).toBeGreaterThan(before)
+  await expect(position).toHaveText('Page 1 of 11')
+
+  // A click still turns, and the next page is at the fit size again.
+  await page.keyboard.press('ArrowRight')
+  await expect(position).toHaveText('Page 2 of 11')
+  await expect(page.getByTestId('page-zoom-reset')).toHaveCount(0)
+})

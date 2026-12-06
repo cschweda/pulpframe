@@ -1,5 +1,7 @@
 # Phase 2 plan: Frame view
 
+> **On hold (6 December 2026):** frame view, fixing panels and panel-map files are out of the app for now. In real comics, panel shapes and moving across a page panel by panel were too hit-and-miss. Reading is page by page with zoom (the wheel, a pinch, + and −, with the zoom shown at the bottom). The detector (`packages/panels`) and the saved maps stay, for a later return. The UI was removed in the commit after `0acb6b2`.
+
 From `design.md` §10: background detection (tuned for older scanned newsprint), cached panel maps, guided reader, panel editor, export/import of panel maps as JSON. Exit criterion: guided reading is preferred over page view on a laptop screen for most issues.
 
 ## What Phase 0 and Phase 1 already give us

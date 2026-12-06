@@ -235,7 +235,7 @@ async function pickAgain(ref: LibraryRef): Promise<boolean> {
   return ok
 }
 
-/** The whole database as a file (design.md §12): progress, panel corrections, the catalog, settings. */
+/** The whole database as a file (design.md §12): progress, the catalog, settings. */
 async function exportBackup(): Promise<Blob> {
   return need().exportBackup()
 }
@@ -247,7 +247,7 @@ async function importBackup(file: Blob) {
   version.value++
 }
 
-/** Download a file the app made (a backup, panel maps). The desktop app asks where to save it. */
+/** Download a file the app made (a backup). The desktop app asks where to save it. */
 async function download(blob: Blob, name: string): Promise<boolean> {
   if (isDesktop()) return (await useDesktop()).save(blob, name)
   const a = document.createElement('a')
