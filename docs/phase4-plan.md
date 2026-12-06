@@ -65,6 +65,13 @@ Each step is tested, committed and pushed to `main`.
 - So the web app in Safari, and the desktop app on macOS and Linux, now draw PDF pages on the main thread. Chrome, Edge and the Windows app keep the worker.
 - The PDF tests now also run in WebKit (`webkit-pdf` project).
 
+**Step 5, installers:**
+- GitHub Actions builds the app on macOS (universal `.dmg`), Windows (`.msi` and `.exe`) and Linux (`.deb`, `.rpm`, `.AppImage`).
+- It then runs the self-test on each. All 14 steps pass on all three, including the Windows webview (WebView2, where the files are served from `http://pulpfile.localhost`) and Linux's WebKitGTK under a virtual display.
+- A `v*` tag puts the installers on a draft release. The actions are pinned to commit SHAs.
+
+**Step 6, tablet mode:** waiting on a decision. A tablet's browser treats `http://<computer's address>` as an insecure page, and the web app needs a secure page (for its database and the fingerprints' SHA-256). The ways round it are a self-signed certificate (a warning on each tablet, once) or a separate, simpler tablet page.
+
 ## Out of scope for Phase 4
 
 - Code signing and notarization (needs paid certificates; the user's call).
