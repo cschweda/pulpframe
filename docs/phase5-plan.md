@@ -1,0 +1,24 @@
+# Phase 5 plan: sync and manga
+
+From `design.md` §10: progress following you between computers (export and import first, then an opt-in sync service that moves only small progress data, never comics), and right-to-left manga reading. **Exit criterion:** progress follows you from desktop to laptop.
+
+## Steps
+
+1. **Right to left (manga).** **Done.**
+   - **What turns which way:**
+     - A comic whose ComicInfo.xml says `Manga: YesAndRightToLeft` opens right to left, and **Right to left** in the reader's bar turns it on or off for any comic.
+     - The choice is kept per comic, by fingerprint (`comic_pref`, migration 6), so it follows the file through moves and renames.
+     - Right to left, every control turns toward its own edge: ← and H go on, → and L go back, the left third of the page goes on, the left button is **Next page**, and the slider runs from the right.
+     - Page Up, Page Down and Space keep meaning back and on.
+   - **Layout:** a spread puts the earlier page on the right, and the page overview runs right to left.
+2. **Next issue.** At the last page, offer the next issue of the same series (by number, then year), and show "Up next" on Home for series you're reading.
+3. **Progress file.** Save just your progress (pages reached, finished, reading direction) as a small file, and load one from another computer. Unlike a backup restore, this **merges**: for each comic the newer entry wins, and nothing else is replaced. This works between any two copies of PulpFrame (browser or desktop) with no server.
+4. **Sync service (opt-in).** Needs the site on the droplet; design in `design.md` §14, decision 1.
+   - **Identity:** an anonymous sync code, a long random key shown once and entered on the second computer. No email, no account.
+   - **Privacy:** progress is encrypted in the app with a key derived from the code, so the server stores only ciphertext under an opaque ID.
+   - **What moves:** the same data as the progress file, merged the same way.
+
+## Out of scope for Phase 5
+
+- Frame view (on hold, see the README); panel reading order returns with it.
+- Syncing comic files: never.

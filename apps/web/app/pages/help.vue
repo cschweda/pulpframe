@@ -20,8 +20,8 @@ const contents = [
 ]
 
 const readerKeys = [
-  ['→, Page Down, L', 'Next page'],
-  ['←, Page Up, H', 'Previous page'],
+  ['→, Page Down, L', 'Next page (right to left: →, L go back)'],
+  ['←, Page Up, H', 'Previous page (right to left: ←, H go on)'],
   ['Space, Shift+Space', 'Next or previous; a tall page scrolls first'],
   ['Home, End', 'First or last page'],
   ['+, −, 0', 'Zoom in, zoom out, back to the fit size (100%)'],
@@ -96,6 +96,7 @@ const gridKeys = [
           <li>Drag to move around a zoomed page; <kbd>0</kbd> goes back to the fit size. Turning the page goes back to it too.</li>
           <li><strong>Fit</strong> sizes the page to the screen, to its width, to its height, or at 100%.</li>
           <li><strong>Two pages</strong> shows pages side by side. The cover, and wide pages (a spread scanned as one image), are shown alone.</li>
+          <li><strong>Right to left</strong> is for manga. The left arrow key, the left part of the page and the left button go on to the next page; a spread has the earlier page on the right. PulpFrame turns it on by itself for comics whose ComicInfo.xml says they're manga, and remembers your choice for each comic.</li>
           <li><strong>Pages</strong> shows every page as a thumbnail; the slider at the bottom jumps too.</li>
           <li>Your defaults for these are in <NuxtLink to="/settings" class="text-primary underline">Settings</NuxtLink>.</li>
         </ul>

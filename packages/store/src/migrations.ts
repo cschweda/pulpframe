@@ -145,6 +145,18 @@ CREATE TABLE hidden_comic (
 ) STRICT;
 `,
   },
+  {
+    version: 6,
+    name: 'reading direction chosen per comic (manga, Phase 5)',
+    // By fingerprint, like progress: it follows the file through moves. NULL-free: a row means a choice.
+    sql: `
+CREATE TABLE comic_pref (
+  fingerprint      TEXT PRIMARY KEY,
+  rtl              INTEGER NOT NULL CHECK (rtl IN (0, 1)),
+  updated_at       TEXT NOT NULL
+) STRICT;
+`,
+  },
 ]
 
 /** The minimal database surface migrations need (sqlite-wasm's oo1 DB fits). */

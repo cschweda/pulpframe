@@ -41,6 +41,25 @@ const blobs = new Map<number, Promise<Blob | null>>()
 const stage = ref<HTMLElement>()
 const pagesOpen = ref(false)
 
+// --- Right to left (manga, Phase 5): the next page is to the left ---
+const rtl = ref(false)
+const readRtl = computed({
+  get: () => rtl.value,
+  set: (v: boolean) => {
+    rtl.value = v
+    const fp = issue.value?.fingerprint
+    const s = cat.store()
+    if (fp && s) {
+      void s.exec(`INSERT INTO comic_pref (fingerprint, rtl, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT (fingerprint) DO UPDATE SET rtl = excluded.rtl, updated_at = excluded.updated_at`, [fp, v ? 1 : 0, new Date().toISOString()])
+    }
+    cat.announce(v ? 'Right to left: the next page is on the left.' : 'Left to right.')
+  },
+})
+/** Turning toward the left or the right edge of the screen. */
+const left = () => (rtl.value ? next() : prev())
+const right = () => (rtl.value ? prev() : next())
+
 // --- Page view zoom: the wheel always zooms, never turns ---
 /** 1 is the fit mode's size. Each page turn and fit change goes back to 1. */
 const zoom = ref(1)
@@ -78,9 +97,12 @@ function zoomStyle(k: number) {
 async function load() {
   const s = cat.store()
   if (!s || issue.value) return
-  const rows = await s.query<IssueRow>(`SELECT id, library_id, rel_path, file_name, format, series, number, title, year, fingerprint, page_count FROM issue WHERE id = ?`, [issueId.value])
+  const rows = await s.query<IssueRow & { rtl: number, pref_rtl: number | null }>(`SELECT i.id, i.library_id, i.rel_path, i.file_name, i.format, i.series, i.number, i.title, i.year, i.fingerprint, i.page_count,
+    i.rtl, c.rtl AS pref_rtl FROM issue i LEFT JOIN comic_pref c ON c.fingerprint = i.fingerprint WHERE i.id = ?`, [issueId.value])
   if (!rows[0]) { state.value = 'missing'; return }
   issue.value = rows[0]
+  // The reader's own choice for this comic, else its ComicInfo.xml (Manga = YesAndRightToLeft).
+  rtl.value = (rows[0].pref_rtl ?? rows[0].rtl) === 1
   await settings.load()
   await openComic()
 }
@@ -257,8 +279,11 @@ function onKey(e: KeyboardEvent) {
   if (e.key.length === 1 && e.key !== ' ' && !settings.reader.value.letterKeys) return
   const scrolls = settings.reader.value.fit === 'width' || settings.reader.value.fit === 'actual'
   switch (e.key) {
-    case 'ArrowRight': case 'PageDown': case 'l': e.preventDefault(); void next(); break
-    case 'ArrowLeft': case 'PageUp': case 'h': e.preventDefault(); void prev(); break
+    // Arrows (and H, L) point the way the page goes; Page Up and Page Down mean back and on.
+    case 'ArrowRight': case 'l': e.preventDefault(); void right(); break
+    case 'ArrowLeft': case 'h': e.preventDefault(); void left(); break
+    case 'PageDown': e.preventDefault(); void next(); break
+    case 'PageUp': e.preventDefault(); void prev(); break
     case ' ':
       // Space scrolls a tall page first, then turns.
       if (scrolls && stage.value && stage.value.scrollTop + stage.value.clientHeight < stage.value.scrollHeight - 2) return
@@ -274,12 +299,13 @@ function onKey(e: KeyboardEvent) {
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 
-/** Click zones: the left third goes back, the rest forward. A drag (moving a zoomed page) isn't a click. */
+/** Click zones: the third by the edge behind you goes back, the rest forward (mirrored right to left). A drag isn't a click. */
 function onStageClick(e: MouseEvent) {
   if (dragged) { dragged = false; return }
   if ((e.target as HTMLElement).closest('button, a')) return
   const r = stage.value!.getBoundingClientRect()
-  if (e.clientX - r.left < r.width / 3) void prev()
+  const x = (e.clientX - r.left) / r.width
+  if (rtl.value ? x > 2 / 3 : x < 1 / 3) void prev()
   else void next()
 }
 
@@ -427,6 +453,7 @@ function pick(i: number) {
       <template v-if="state === 'ready'">
         <USelect v-model="fit" :items="fitItems" value-key="value" size="sm" class="w-32" aria-label="Fit" />
         <USwitch v-model="spread" label="Two pages" size="sm" class="text-sm" />
+        <USwitch v-model="readRtl" label="Right to left" size="sm" class="text-sm" data-testid="rtl-switch" />
         <UButton icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="text-white" @click="pagesOpen = true">Pages</UButton>
         <UButton :icon="fullscreen ? 'i-lucide-minimize' : 'i-lucide-maximize'" color="neutral" variant="ghost" class="text-white" :aria-label="fullscreen ? 'Leave full screen (F)' : 'Full screen (F)'" @click="toggleFullscreen" />
       </template>
@@ -454,7 +481,7 @@ function pick(i: number) {
         @click="onStageClick" @wheel="onWheel"
         @pointerdown="onStagePointerDown" @pointermove="onStagePointerMove" @pointerup="onStagePointerUp" @pointercancel="onStagePointerUp"
       >
-        <div class="flex" :class="innerClass">
+        <div class="flex" :class="[innerClass, rtl && 'flex-row-reverse']">
           <template v-for="(i, k) in shown" :key="i">
             <img
               v-if="urls.get(i)" :src="urls.get(i)" :alt="`Page ${i + 1} of ${n}`" :class="imgClass" :style="zoomStyle(k)"
@@ -468,9 +495,16 @@ function pick(i: number) {
     </main>
 
     <footer v-if="state === 'ready'" class="flex items-center gap-3 border-t border-white/10 bg-neutral-950 px-3 py-2">
-      <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" class="text-white" aria-label="Previous page" :disabled="at === 0" @click="prev" />
-      <USlider v-model="slider" :min="1" :max="Math.max(1, n)" class="flex-1" aria-label="Page" />
-      <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" class="text-white" aria-label="Next page" :disabled="atEnd" @click="next" />
+      <!-- The arrow by each edge turns toward that edge: in a manga, the next page is to the left. -->
+      <UButton
+        icon="i-lucide-chevron-left" color="neutral" variant="ghost" class="text-white" :aria-label="rtl ? 'Next page' : 'Previous page'"
+        :disabled="rtl ? atEnd : at === 0" data-testid="turn-left" @click="left"
+      />
+      <USlider v-model="slider" :min="1" :max="Math.max(1, n)" :inverted="rtl" class="flex-1" aria-label="Page" />
+      <UButton
+        icon="i-lucide-chevron-right" color="neutral" variant="ghost" class="text-white" :aria-label="rtl ? 'Previous page' : 'Next page'"
+        :disabled="rtl ? at === 0 : atEnd" data-testid="turn-right" @click="right"
+      />
       <!-- Zoom without the keyboard or a wheel (WCAG 2.5.7). 100% is the fit size. -->
       <div class="flex items-center" role="group" aria-label="Zoom">
         <UButton icon="i-lucide-zoom-out" color="neutral" variant="ghost" class="text-white" aria-label="Zoom out (−)" data-testid="page-zoom-out" @click="zoomPage(0.8)" />
@@ -483,7 +517,7 @@ function pick(i: number) {
 
     <UModal v-model:open="pagesOpen" title="Pages" :ui="{ content: 'max-w-5xl' }">
       <template #body>
-        <ul class="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3" aria-label="Pages">
+        <ul class="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-3" aria-label="Pages" :dir="rtl ? 'rtl' : undefined">
           <li v-for="(p, i) in pages" :key="i">
             <button
               :ref="(el: unknown) => thumb(el, i)" type="button"

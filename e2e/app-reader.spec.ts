@@ -130,3 +130,62 @@ test('page view: the wheel zooms and never turns; drag moves; 0 and turning go b
   await expect(position).toHaveText('Page 2 of 11')
   await expect(page.getByTestId('page-zoom-reset')).toHaveCount(0)
 })
+
+/** Phase 5: right to left (manga). Every control turns toward its own edge, and the choice is kept per comic. */
+test('right to left: arrows, clicks and buttons mirror; spreads read right to left; remembered', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/spike')
+  await clearApp(page)
+  await makeLibrary(page)
+  await gotoApp(page, '/')
+  await page.getByTestId('empty-home').getByRole('button', { name: 'Add a library…' }).click()
+  await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
+  await page.getByTestId('cover-card').filter({ hasText: 'Conan the Barbarian #1' }).click()
+  const position = page.getByTestId('position')
+  await expect(position).toHaveText('Page 1 of 11', { timeout: 20_000 })
+
+  await page.getByTestId('rtl-switch').click()
+  await expect(page.getByTestId('rtl-switch')).toHaveAttribute('aria-checked', 'true')
+  await page.getByTestId('stage').focus()
+
+  // The left arrow goes on; the right arrow goes back.
+  await page.keyboard.press('ArrowLeft')
+  await expect(position).toHaveText('Page 2 of 11')
+  await page.keyboard.press('ArrowRight')
+  await expect(position).toHaveText('Page 1 of 11')
+  // Page Down still means on.
+  await page.keyboard.press('PageDown')
+  await expect(position).toHaveText('Page 2 of 11')
+
+  // Clicks: the right third goes back, the rest on.
+  const stage = page.getByTestId('stage')
+  const box = (await stage.boundingBox())!
+  await stage.click({ position: { x: box.width * 0.2, y: box.height / 2 } })
+  await expect(position).toHaveText('Page 3 of 11')
+  await stage.click({ position: { x: box.width * 0.9, y: box.height / 2 } })
+  await expect(position).toHaveText('Page 2 of 11')
+
+  // The bottom buttons: the left one is Next.
+  await expect(page.getByTestId('turn-left')).toHaveAccessibleName('Next page')
+  await page.getByTestId('turn-left').click()
+  await expect(position).toHaveText('Page 3 of 11')
+
+  // A spread puts the earlier page on the right.
+  await page.getByRole('switch', { name: 'Two pages' }).click()
+  await expect(page.getByTestId('page-image')).toHaveCount(2)
+  const [a, b] = await page.getByTestId('page-image').all()
+  const [ba, bb] = [await a!.boundingBox(), await b!.boundingBox()]
+  expect(await a!.getAttribute('alt')).toMatch(/^Page (\d+)/)
+  expect(ba!.x).toBeGreaterThan(bb!.x)
+  await page.getByRole('switch', { name: 'Two pages' }).click()
+
+  // Kept for this comic (in the database); another comic still reads left to right.
+  await page.getByRole('link', { name: 'Back to the library' }).click()
+  await page.getByTestId('cover-card').filter({ hasText: 'Conan the Barbarian #2' }).click()
+  await expect(page.getByTestId('position')).toHaveText(/Page 1 of/, { timeout: 20_000 })
+  await expect(page.getByTestId('rtl-switch')).toHaveAttribute('aria-checked', 'false')
+  await page.getByRole('link', { name: 'Back to the library' }).click()
+  await page.getByTestId('cover-card').filter({ hasText: 'Conan the Barbarian #1' }).click()
+  await expect(page.getByTestId('position')).toHaveText(/of 11/, { timeout: 20_000 })
+  await expect(page.getByTestId('rtl-switch')).toHaveAttribute('aria-checked', 'true')
+})
