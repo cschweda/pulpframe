@@ -82,7 +82,25 @@ Then open https://pulpframe.com in Chrome:
 
 `node deploy/preview.mjs` serves a local build the same way, if something needs checking before it goes up.
 
+## 5. The demo library
+
+The demo's comics aren't in the repository (141 MB of scans), so they're uploaded once to `~/pulpframe-demo` on the droplet, outside Forge's releases. Nginx serves the folder at `/demo/`, and the deploy script turns "Try the demo" over to it whenever it finds `~/pulpframe-demo/manifest.json`.
+
+```bash
+python3 scripts/build-demo.py     # on the Mac: fixtures/demo/, public domain only (fixtures/comics/SOURCES.md)
+rsync -av --delete fixtures/demo/ forge@68.183.96.208:pulpframe-demo/
+```
+
+Then deploy once, so the build picks it up. To change the demo later: rebuild, upload again, deploy.
+
+## 6. The sync service
+
+`apps/sync`: plain Node, no dependencies. The deploy script runs it under pm2, the way the droplet's other Node apps run, as `pulpframe-sync` on 127.0.0.1:3920, with its data in `~/pulpframe-sync-data`, outside the releases.
+
+- **At each deploy:** the new release's service is first tried on port 3921; if it doesn't answer, the deploy stops before the site switches. After the switch, pm2 restarts it from the new release, its health is checked, and `pm2 save` keeps it in the list pm2 restores at boot (`pm2-forge`, enabled).
+- **Checking it:** the status light at the top of every page, the `/status` page, or `curl -s https://pulpframe.com/sync/health`. On the droplet: `pm2 ls`, `pm2 logs pulpframe-sync`. The logs hold hourly counts only, never sync IDs or addresses.
+- **Its data:** one small encrypted file per sync code. It can't be read without the code, which never leaves users' computers. Backing it up is optional: losing it only means each computer saves its progress again at its next sync.
+
 ## Later
 
-- **The demo library:** the four-comic demo (`scripts/build-demo.py`) isn't built on the server, so until it is, **Try the demo** opens the sample comic.
-- **Sync (Phase 5, step 4):** will run on this droplet. It's planned in `docs/phase5-plan.md`.
+- Nothing pending.

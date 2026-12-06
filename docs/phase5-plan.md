@@ -21,7 +21,9 @@ From `design.md` §10: progress following you between computers (export and impo
    - **Where it works:** between any two copies of PulpFrame, browser or desktop, with no server.
    - **Checks:** the file is checked as hostile input. It must be under 32 MB, with sane fingerprints and pages, and with no dates in the future, which would otherwise win every merge for ever. Bad entries are left out and counted.
    - **Code:** `packages/store/src/progress-file.ts`.
-4. **Sync service (opt-in).** Needs the site on the droplet; design in `design.md` §14, decision 1.
+4. **Sync service (opt-in).** **Done.** Settings → **Sync between computers**; design in `design.md` §14, decision 1.
+   - **Service:** `apps/sync`, plain Node with no dependencies, run by pm2 on the droplet (127.0.0.1:3920, behind Nginx at `/sync/`). One encrypted blob per sync code, ETags so two computers saving at once can't lose either's change, rate and size limits, blobs unused for 400 days removed.
+   - **App:** `packages/store/src/sync.ts` (codes, keys, sealing, one sync), `apps/web/app/composables/useSync.ts` (when to sync), and the status light (`ServerStatus.vue`) and page (`/status`).
    - **Identity:** an anonymous sync code, a long random key shown once and entered on the second computer. No email, no account.
    - **Privacy:** progress is encrypted in the app with a key derived from the code, so the server stores only ciphertext under an opaque ID.
    - **What moves:** the same data as the progress file, merged the same way.

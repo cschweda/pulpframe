@@ -64,7 +64,7 @@ async function tryDemo() {
         <UButton size="lg" color="neutral" variant="outline" icon="i-lucide-sparkles" :loading="addingDemo" data-testid="try-demo" @click="tryDemo">Try the demo</UButton>
       </div>
       <p v-if="demoIsSample" class="mt-3 text-sm text-muted">The demo is a public-domain comic from 1950 that comes with PulpFrame: the cover and first story of <i>Pirates Comics</i> 1.</p>
-      <p v-else class="mt-3 text-sm text-muted">The demo is four public-domain and Creative Commons comics, downloaded as you read them.</p>
+      <p v-else class="mt-3 text-sm text-muted">The demo is four public-domain comics from 1940 to 1950, downloaded as you read them.</p>
       <p v-if="cat.folderMode() === 'session'" class="mt-3 text-sm text-muted" data-testid="session-note">
         This browser can't keep a folder connected, so you pick it again on each visit. Your progress is kept.
         Chrome and Edge remember the folder.

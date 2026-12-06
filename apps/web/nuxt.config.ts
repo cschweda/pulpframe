@@ -22,7 +22,10 @@ const sampleDir = fileURLToPath(new URL('../../samples', import.meta.url))
 const desktop = !!process.env.TAURI_ENV_PLATFORM
 // "Try the demo" adds the demo library where it's built, and the sample comic
 // elsewhere: in the desktop app, and in a fresh clone of the repo.
-const demoIsSample = desktop || !existsSync(join(demoDir, 'manifest.json'))
+// PULPFRAME_DEMO_URL: the demo library is served from there instead, not from
+// this build (pulpframe.com: /demo/, uploaded to the droplet, docs/deploy.md).
+const hostedDemo = desktop ? '' : process.env.PULPFRAME_DEMO_URL ?? ''
+const demoIsSample = !hostedDemo && (desktop || !existsSync(join(demoDir, 'manifest.json')))
 const panelLabels = existsSync(panelLabelsDir) ? readdirSync(panelLabelsDir).filter(f => f.endsWith('.json')).sort() : []
 
 /** Test pages' files and the demo library, served by the dev server and the web build. */
@@ -92,7 +95,7 @@ export default defineNuxtConfig({
       globPatterns: ['**/*.{js,mjs,css,html,wasm,svg,png}'],
       // Test pages' files, the demo, and pdf.js's decoders and fonts (cached when first used, below).
       globIgnores: ['demo/**', 'sample/**', 'color-test/**', 'panel-test/**', 'panel-labels/**', 'pdfjs/**'],
-      navigateFallbackDenylist: [/^\/demo\//, /^\/sample\//, /^\/pdfjs\//, /^\/color-test\//, /^\/panel-(test|labels)\//],
+      navigateFallbackDenylist: [/^\/demo\//, /^\/sync\//, /^\/sample\//, /^\/pdfjs\//, /^\/color-test\//, /^\/panel-(test|labels)\//],
       runtimeCaching: [
         { urlPattern: /\/pdfjs\//, handler: 'CacheFirst', options: { cacheName: 'pdfjs', expiration: { maxEntries: 400 } } },
       ],
@@ -102,6 +105,8 @@ export default defineNuxtConfig({
     devOptions: { enabled: false },
   },
   nitro: {
+    // The sync service (apps/sync) in development: `pnpm --filter @pulpframe/sync start`.
+    devProxy: { '/sync/': { target: `http://127.0.0.1:${process.env.SYNC_PORT || 3920}/sync/`, changeOrigin: true } },
     publicAssets: [
       ...['wasm', 'cmaps', 'standard_fonts'].map(d => ({ dir: join(pdfjsDir, d), baseURL: `/pdfjs/${d}`, maxAge: 60 * 60 * 24 * 30 })),
       { dir: sampleDir, baseURL: '/sample' },
@@ -111,7 +116,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     // demoUrl: where the demo library is served; NUXT_PUBLIC_DEMO_URL points it at the droplet.
     // demoIsSample: it's the one sample comic, not the four-comic demo (the home page says which).
-    public: { panelPages, panelLabels, demoUrl: demoIsSample ? '/sample/' : '/demo/', demoIsSample },
+    // syncUrl: the sync service, when it isn't this site's /sync/ (the desktop app uses pulpframe.com's).
+    public: { syncUrl: process.env.PULPFRAME_SYNC_URL ?? '', panelPages, panelLabels, demoUrl: demoIsSample ? '/sample/' : hostedDemo || '/demo/', demoIsSample },
   },
   vite: {
     // SQLite-WASM finds sqlite3.wasm next to its own module (import.meta.url); pre-bundling would move it.

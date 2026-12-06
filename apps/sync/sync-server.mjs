@@ -1,0 +1,280 @@
+/**
+ * PulpFrame's sync service (Phase 5 step 4; design.md §14, decision 1).
+ *
+ * What it holds: one encrypted blob per sync code, under an anonymous ID. The
+ * app derives both the ID and the encryption key from the code on the user's
+ * own computer; this service never sees the code, the key, or anything it
+ * could read. A blob is a user's reading progress, sealed (see
+ * packages/store/src/sync.ts); here it is only bytes.
+ *
+ *   GET    /sync/health          the status light: ok or degraded, no user data
+ *   GET    /sync/v1/blob/:id     the blob, with its ETag; 404 if there is none
+ *   PUT    /sync/v1/blob/:id     replace it: If-Match "<etag>" (or If-None-Match: * for a new one);
+ *                                412, with the current ETag, if another computer saved first
+ *   DELETE /sync/v1/blob/:id     forget it
+ *
+ * Abuse limits, since anyone can write: a request rate per address, a small
+ * number of new IDs per address per hour, a size cap per blob, and caps on the
+ * number of blobs and their total size. Blobs nobody has saved for 400 days
+ * are removed. Nothing about a request is logged but its outcome counts.
+ *
+ * No dependencies: Node's http, fs and crypto.
+ */
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+
+export const VERSION = '0.1.0'
+/** A sealed blob starts with these bytes (packages/store/src/sync.ts). */
+const MAGIC = Buffer.from('PFS1')
+const MIN_BLOB = MAGIC.length + 12 + 16
+const ID = /^[0-9a-f]{64}$/
+const DAY = 24 * 3600_000
+
+export const DEFAULTS = {
+  maxBlob: 4 << 20, // a sealed, compressed progress file; 100,000 comics is about 2 MB
+  maxBlobs: 50_000,
+  maxTotal: 4 * 1024 ** 3,
+  requestsPerMinute: 120, // per address
+  newIdsPerHour: 10, // per address
+  expireDays: 400,
+  minFreeBytes: 1024 ** 3, // below this the health check says degraded, and new blobs are refused
+  // The desktop app's web views (Tauri), the only other origins allowed.
+  corsOrigins: ['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost'],
+}
+
+/**
+ * The service, not yet listening. `data` is the folder blobs live in.
+ * `trustProxy`: take the client's address from X-Real-IP (set by Nginx) when the
+ * request comes from this machine.
+ */
+export async function createSyncServer({ data, trustProxy = true, now = () => Date.now(), ...limits } = {}) {
+  const opt = { ...DEFAULTS, ...limits }
+  await mkdir(data, { recursive: true })
+  const started = now()
+  const counts = { reads: 0, writes: 0, conflicts: 0, deletes: 0, refused: 0 }
+
+  // --- What's stored: sizes by ID, so the caps need no disk walk per request.
+  const sizes = new Map()
+  let total = 0
+  for (const dir of await readdir(data).catch(() => [])) {
+    if (!/^[0-9a-f]{2}$/.test(dir)) continue
+    for (const name of await readdir(join(data, dir)).catch(() => [])) {
+      if (!ID.test(name)) continue
+      const s = await stat(join(data, dir, name)).catch(() => null)
+      if (s) { sizes.set(name, s.size); total += s.size }
+    }
+  }
+  const pathOf = id => join(data, id.slice(0, 2), id)
+  const etagOf = buf => `"${createHash('sha256').update(buf).digest('hex').slice(0, 32)}"`
+
+  // --- One write at a time per ID (a single process, so a promise chain is enough).
+  const locks = new Map()
+  async function locked(id, fn) {
+    const prev = locks.get(id) ?? Promise.resolve()
+    let release
+    const mine = new Promise(r => { release = r })
+    const chain = prev.then(() => mine)
+    locks.set(id, chain)
+    await prev
+    try { return await fn() } finally {
+      release()
+      if (locks.get(id) === chain) locks.delete(id)
+    }
+  }
+
+  // --- Rate limits, per address, in memory (a restart forgives everyone).
+  const buckets = new Map() // address -> { tokens, at, newIds: [times] }
+  function bucket(addr) {
+    let b = buckets.get(addr)
+    const t = now()
+    if (!b) { b = { tokens: opt.requestsPerMinute, at: t, newIds: [] }; buckets.set(addr, b) }
+    b.tokens = Math.min(opt.requestsPerMinute, b.tokens + (t - b.at) / 60_000 * opt.requestsPerMinute)
+    b.at = t
+    return b
+  }
+  const sweep = setInterval(() => {
+    const t = now()
+    for (const [a, b] of buckets) if (t - b.at > 3600_000) buckets.delete(a)
+  }, 600_000)
+  sweep.unref()
+
+  // --- Blobs nobody has saved for opt.expireDays go, once a day.
+  async function expire() {
+    const cutoff = now() - opt.expireDays * DAY
+    for (const id of [...sizes.keys()]) {
+      const s = await stat(pathOf(id)).catch(() => null)
+      if (s && s.mtimeMs < cutoff) await locked(id, () => removeBlob(id))
+    }
+  }
+  const expiry = setInterval(() => { void expire().catch(() => {}) }, DAY)
+  expiry.unref()
+
+  async function removeBlob(id) {
+    if (!sizes.has(id)) return false
+    await rm(pathOf(id), { force: true })
+    total -= sizes.get(id)
+    sizes.delete(id)
+    return true
+  }
+
+  async function freeBytes() {
+    try { const s = await statfs(data); return s.bavail * s.bsize } catch { return null }
+  }
+  async function writable() {
+    const probe = join(data, `.probe-${randomUUID()}`)
+    try { await writeFile(probe, 'ok'); await rm(probe, { force: true }); return true } catch { return false }
+  }
+
+  async function health() {
+    const [canWrite, free] = await Promise.all([writable(), freeBytes()])
+    const roomy = free === null ? null : free >= opt.minFreeBytes
+    const underCaps = sizes.size < opt.maxBlobs && total < opt.maxTotal
+    const systems = [
+      { id: 'service', label: 'Sync service', ok: true, state: 'running' },
+      { id: 'storage', label: 'Storage', ok: canWrite && roomy !== false, state: !canWrite ? 'not writable' : roomy === false ? 'low on space' : 'writable' },
+      { id: 'capacity', label: 'Room for new sync codes', ok: underCaps, state: underCaps ? 'available' : 'full' },
+    ]
+    return {
+      status: systems.every(s => s.ok !== false) ? 'ok' : 'degraded',
+      version: VERSION,
+      uptime: uptimeText(now() - started),
+      systems,
+      degraded: systems.filter(s => s.ok === false).map(s => `${s.label}: ${s.state}`),
+    }
+  }
+
+  function send(res, status, body, headers = {}) {
+    const isJson = body !== undefined && !Buffer.isBuffer(body)
+    const payload = body === undefined ? undefined : isJson ? Buffer.from(JSON.stringify(body)) : body
+    res.writeHead(status, {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...(payload ? { 'Content-Type': isJson ? 'application/json' : 'application/octet-stream', 'Content-Length': payload.length } : {}),
+      ...headers,
+    })
+    res.end(payload)
+  }
+  const refuse = (res, status, error, headers) => { counts.refused++; send(res, status, { error }, headers) }
+
+  function readBody(req, limit) {
+    return new Promise((resolve, reject) => {
+      const declared = Number(req.headers['content-length'])
+      if (declared > limit) { reject(Object.assign(new Error('too big'), { status: 413 })); req.resume(); return }
+      const parts = []
+      let size = 0
+      req.on('data', (c) => {
+        size += c.length
+        if (size > limit) { reject(Object.assign(new Error('too big'), { status: 413 })); req.destroy() } else parts.push(c)
+      })
+      req.on('end', () => resolve(Buffer.concat(parts)))
+      req.on('error', reject)
+    })
+  }
+
+  function clientAddress(req) {
+    const remote = req.socket.remoteAddress ?? ''
+    const local = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
+    const real = req.headers['x-real-ip']
+    return trustProxy && local && typeof real === 'string' && real ? real : remote
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url ?? '/', 'http://sync')
+    const origin = req.headers.origin
+    const cors = typeof origin === 'string' && opt.corsOrigins.includes(origin)
+      ? { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin', 'Access-Control-Expose-Headers': 'ETag' }
+      : {}
+
+    if (req.method === 'OPTIONS') {
+      if (!cors['Access-Control-Allow-Origin']) return send(res, 403, { error: 'origin not allowed' })
+      return send(res, 204, undefined, {
+        ...cors,
+        'Access-Control-Allow-Methods': 'GET, PUT, DELETE',
+        'Access-Control-Allow-Headers': 'Content-Type, If-Match, If-None-Match',
+        'Access-Control-Max-Age': '600',
+      })
+    }
+
+    if (url.pathname === '/sync/health' && req.method === 'GET') return send(res, 200, await health(), cors)
+
+    const m = /^\/sync\/v1\/blob\/([^/]+)$/.exec(url.pathname)
+    if (!m) return send(res, 404, { error: 'not found' }, cors)
+    const id = m[1]
+    if (!ID.test(id)) return refuse(res, 400, 'bad id', cors)
+
+    const b = bucket(clientAddress(req))
+    if (b.tokens < 1) return refuse(res, 429, 'too many requests; try again in a minute', { ...cors, 'Retry-After': '60' })
+    b.tokens -= 1
+
+    if (req.method === 'GET') {
+      counts.reads++
+      const buf = await readFile(pathOf(id)).catch(() => null)
+      if (!buf) return send(res, 404, { error: 'nothing saved under this code' }, cors)
+      return send(res, 200, buf, { ...cors, ETag: etagOf(buf) })
+    }
+
+    if (req.method === 'PUT') {
+      let body
+      try { body = await readBody(req, opt.maxBlob) } catch (e) { return refuse(res, e.status ?? 400, e.status === 413 ? 'too big' : 'bad request', cors) }
+      if (body.length < MIN_BLOB || !body.subarray(0, MAGIC.length).equals(MAGIC)) return refuse(res, 400, 'not a sealed PulpFrame blob', cors)
+      const ifMatch = req.headers['if-match']
+      const ifNone = req.headers['if-none-match']
+      if (!ifMatch && ifNone !== '*') return refuse(res, 428, 'If-Match or If-None-Match: * is required', cors)
+      return locked(id, async () => {
+        const current = await readFile(pathOf(id)).catch(() => null)
+        const currentTag = current ? etagOf(current) : null
+        if (ifNone === '*' ? current : ifMatch !== currentTag) {
+          counts.conflicts++
+          return send(res, 412, { error: 'another computer saved first' }, { ...cors, ...(currentTag ? { ETag: currentTag } : {}) })
+        }
+        if (!current) {
+          const t = now()
+          b.newIds = b.newIds.filter(x => t - x < 3600_000)
+          if (b.newIds.length >= opt.newIdsPerHour) return refuse(res, 429, 'too many new sync codes from here; try again later', { ...cors, 'Retry-After': '3600' })
+          const free = await freeBytes()
+          if (sizes.size >= opt.maxBlobs || (free !== null && free < opt.minFreeBytes)) return refuse(res, 507, 'the sync service is full', cors)
+          b.newIds.push(t)
+        }
+        const grow = body.length - (sizes.get(id) ?? 0)
+        if (total + grow > opt.maxTotal) return refuse(res, 507, 'the sync service is full', cors)
+        await mkdir(join(data, id.slice(0, 2)), { recursive: true })
+        const tmp = `${pathOf(id)}.${randomUUID()}.tmp`
+        const fh = await open(tmp, 'w')
+        try { await fh.writeFile(body); await fh.sync() } finally { await fh.close() }
+        await rename(tmp, pathOf(id))
+        total += grow
+        sizes.set(id, body.length)
+        counts.writes++
+        return send(res, current ? 200 : 201, { saved: true }, { ...cors, ETag: etagOf(body) })
+      })
+    }
+
+    if (req.method === 'DELETE') {
+      return locked(id, async () => {
+        counts.deletes++
+        await removeBlob(id)
+        return send(res, 204, undefined, cors)
+      })
+    }
+
+    return send(res, 405, { error: 'method not allowed' }, { ...cors, Allow: 'GET, PUT, DELETE' })
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch(() => { if (!res.headersSent) send(res, 500, { error: 'internal error' }); else res.destroy() })
+  })
+  server.requestTimeout = 30_000
+  server.headersTimeout = 10_000
+  server.on('close', () => { clearInterval(sweep); clearInterval(expiry) })
+  return { server, counts, health, expire }
+}
+
+function uptimeText(ms) {
+  const s = Math.floor(ms / 1000)
+  const d = Math.floor(s / 86400)
+  const h = Math.floor(s % 86400 / 3600)
+  const m = Math.floor(s % 3600 / 60)
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${s % 60}s`
+}

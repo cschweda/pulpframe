@@ -125,6 +125,8 @@ const gridKeys = [
         <p>Your progress, settings and the catalog live in this browser. In <NuxtLink to="/settings" class="text-primary underline">Settings</NuxtLink>:</p>
         <ul>
           <li><strong>Save a backup</strong> downloads all of it as one file; <strong>Restore a backup…</strong> puts it back, here or in another browser. Your comic files aren't in it.</li>
+          <li><strong>Sync between computers</strong> keeps your place the same on all of them, by itself. Choose <strong>Turn on sync</strong> on one computer, then enter the <strong>sync code</strong> it shows on the other. There's no account: the code is the link, so keep it private. PulpFrame syncs when it opens, shortly after you leave a comic, and every few minutes; <strong>Sync now</strong> does it at once.</li>
+          <li>The light at the top right of each page shows whether the sync service is <strong>Online</strong>. It links to the <strong>Status</strong> page. Reading never needs the service; only sync does.</li>
           <li><strong>Save progress file</strong> saves just where you are in each comic. On your other computer, <strong>Load progress file…</strong> adds it to what's there: for each comic the more recent place wins, and nothing else changes. That's the way to carry your reading between a desktop and a laptop.</li>
           <li><strong>Keep my data</strong> asks the browser not to clear PulpFrame's storage when space runs low.</li>
           <li>RAR and 7z comics are unpacked once into a cache so pages turn quickly; set its size or clear it under <strong>Storage</strong>.</li>
@@ -158,6 +160,7 @@ const gridKeys = [
       <section id="privacy" aria-labelledby="privacy-h" class="help-section">
         <h2 id="privacy-h">Privacy</h2>
         <p>Your comics never leave your computer: PulpFrame reads them straight from your disk and never changes them, unless you choose <strong>Delete file…</strong> on a cover. There's no account. Your progress and settings are stored on this computer only: in this browser, or in the desktop app's data folder.</p>
+        <p>If you turn on sync, your progress (which comics, which page, finished or not) is encrypted on this computer before it's sent, with a key made from your sync code. The sync service stores only that encrypted data, under an anonymous number, and can't read it. Comic files are never sent. <strong>Delete synced progress…</strong> in Settings removes it from the service. With sync off, the desktop app never contacts the service.</p>
       </section>
 
       <section id="accessibility" aria-labelledby="accessibility-h" class="help-section">

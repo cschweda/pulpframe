@@ -32,4 +32,6 @@ Public-domain status is taken from the Internet Archive's Public Domain Mark on 
 
 ## Demo library
 
-`python3 scripts/build-demo.py` builds the app's demo library in `fixtures/demo/` (not committed) from four of the files above: Pirates Comics 1 and 2, Jumbo Comics 105 and Pepper&Carrot episode 1, plus a `manifest.json` that carries their credits. The dev server serves it at `/demo/`, and a static build made where the folder exists includes it. `NUXT_PUBLIC_DEMO_URL` points the app at a demo served from somewhere else.
+`python3 scripts/build-demo.py` builds the app's demo library in `fixtures/demo/` (not committed). It's **public domain only**: Pirates Comics 1 and 2, Jumbo Comics 105 and Superworld Comics 1, each re-checked at the Internet Archive on 6 December 2026 (Public Domain Mark 1.0). Pepper&Carrot, being CC-BY rather than public domain, was taken out then. Superworld's pages are halved in size and saved again as JPEG at quality 70 (140 MB down to 49 MB), because the app downloads each demo comic whole. A `manifest.json` carries the credits.
+
+The dev server serves the folder at `/demo/`. On pulpframe.com it's uploaded once to `~/pulpframe-demo` on the droplet, outside the releases, and Nginx serves it there (docs/deploy.md); the deploy script turns it on when it finds it.

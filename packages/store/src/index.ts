@@ -8,3 +8,4 @@ export { deletePanelMap, exportPanelMaps, importPanelMaps, listPanelMaps, loadPa
 export { QueuedStore } from './queued-store'
 export { TauriStore, decodeRow, encodeParam, type Invoke } from './tauri-store'
 export { MAX_PROGRESS_FILE, exportProgress, mergeProgress, parseProgressFile, type MergeResult, type ProgressFile } from './progress-file'
+export { SyncError, deleteSynced, makeSyncCode, normalizeSyncCode, parseSyncCode, seal, syncKeys, syncOnce, unseal, type SyncKeys, type SyncResult } from './sync'

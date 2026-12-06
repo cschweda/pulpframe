@@ -127,6 +127,57 @@ async function loadProgressFile(e: Event) {
   }
 }
 
+// --- Sync (Phase 5): opt-in, through the sync service ---
+const sync = useSync()
+const newCode = ref('')
+const typedCode = ref('')
+const showCode = ref(false)
+const confirmForget = ref(false)
+async function turnOnSync() {
+  busy.value = true
+  try {
+    newCode.value = await sync.turnOn()
+    showCode.value = true
+    say(sync.state.value === 'error' ? `Sync is on, but the first sync failed: ${sync.error.value}.` : 'Sync is on. Enter the code on your other computer.')
+  } finally {
+    busy.value = false
+  }
+}
+async function joinSync() {
+  busy.value = true
+  try {
+    const r = await sync.join(typedCode.value)
+    typedCode.value = ''
+    if (sync.state.value === 'error') say(`Sync is on, but it failed: ${sync.error.value}.`)
+    else if (r && !r.existed) say('Sync is on. Nothing was stored under that code yet; check it matches the other computer’s, letter for letter.')
+    else say(`Sync is on: ${r?.updated ?? 0} ${r?.updated === 1 ? 'comic' : 'comics'} brought up to date from your other computer.`)
+  } catch (e) {
+    say(`That isn’t a sync code: ${(e as Error).message}.`)
+  } finally {
+    busy.value = false
+  }
+}
+async function syncNow() {
+  const r = await sync.syncNow()
+  if (sync.state.value === 'error') say(`Sync failed: ${sync.error.value}.`)
+  else say(r?.updated ? `Synced: ${r.updated} ${r.updated === 1 ? 'comic' : 'comics'} brought up to date.` : 'Synced. Everything was already up to date.')
+}
+async function turnOffSync() {
+  await sync.turnOff()
+  showCode.value = false
+  say('Sync is off on this computer. What’s stored stays, for your other computers.')
+}
+async function forgetSync() {
+  confirmForget.value = false
+  try {
+    await sync.forget()
+    showCode.value = false
+    say('Your synced progress is deleted from the sync service, and sync is off here. Your progress on this computer is untouched.')
+  } catch (e) {
+    say(`It couldn’t be deleted: ${(e as Error).message}.`)
+  }
+}
+
 function pickBackup(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   if (f) restoring.value = f
@@ -232,8 +283,52 @@ async function restore() {
         </div>
       </section>
 
+      <section aria-labelledby="sync-heading" class="space-y-4">
+        <h2 id="sync-heading" class="text-lg font-semibold">Sync between computers</h2>
+        <p class="text-sm text-muted">
+          Keeps your place in each comic the same on all your computers, through PulpFrame’s sync service. There’s no account: a <strong>sync code</strong> links your computers.
+          Your progress is encrypted on this computer with a key made from the code, so the service stores only data it can’t read. Comic files are never sent.
+        </p>
+        <template v-if="sync.state.value === 'off'">
+          <div class="flex flex-wrap gap-3">
+            <UButton icon="i-lucide-refresh-cw" :loading="busy" :disabled="!cat.store() || cat.db.value !== 'owner'" data-testid="sync-on" @click="turnOnSync">Turn on sync</UButton>
+          </div>
+          <form class="flex flex-wrap items-end gap-3" @submit.prevent="joinSync">
+            <UFormField label="Or enter the code from your other computer" class="min-w-80 flex-1">
+              <UInput v-model="typedCode" autocomplete="off" spellcheck="false" class="w-full font-mono" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" data-testid="sync-code-input" />
+            </UFormField>
+            <UButton type="submit" color="neutral" variant="outline" :disabled="!typedCode.trim() || busy || cat.db.value !== 'owner'" data-testid="sync-join">Use this code</UButton>
+          </form>
+        </template>
+        <template v-else>
+          <p class="text-sm" data-testid="sync-state">
+            <template v-if="sync.state.value === 'syncing'">Syncing…</template>
+            <template v-else-if="sync.state.value === 'error'">Sync is on, but the last sync failed: {{ sync.error.value }}.</template>
+            <template v-else>Sync is on.<template v-if="sync.lastSync.value"> Last synced at {{ sync.lastSync.value.toLocaleTimeString() }}.</template></template>
+          </p>
+          <div v-if="showCode" class="rounded-md border border-default p-3">
+            <p class="text-sm">Your sync code. Enter it on your other computer, and keep it somewhere safe: anyone with it can see and change your synced progress.</p>
+            <p class="mt-2 select-all font-mono text-base tracking-wide" data-testid="sync-code">{{ sync.code.value }}</p>
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <UButton icon="i-lucide-refresh-cw" :loading="sync.state.value === 'syncing'" data-testid="sync-now" @click="syncNow">Sync now</UButton>
+            <UButton color="neutral" variant="outline" :icon="showCode ? 'i-lucide-eye-off' : 'i-lucide-eye'" data-testid="sync-show-code" @click="showCode = !showCode">{{ showCode ? 'Hide the code' : 'Show the code' }}</UButton>
+            <UButton color="neutral" variant="outline" icon="i-lucide-power" data-testid="sync-off" @click="turnOffSync">Turn off on this computer</UButton>
+            <UButton color="error" variant="outline" icon="i-lucide-trash-2" data-testid="sync-forget" @click="confirmForget = true">Delete synced progress…</UButton>
+          </div>
+          <p class="text-sm text-muted">A backup includes the sync code. Keep backups as private as the code.</p>
+        </template>
+      </section>
+
       <p v-if="message" class="text-sm" data-testid="settings-message">{{ message }}</p>
     </div>
+
+    <UModal v-model:open="confirmForget" title="Delete synced progress?" description="What’s stored under your sync code is deleted from the sync service, and sync turns off here. Your progress on this computer stays. Your other computers keep theirs, but stop syncing.">
+      <template #footer>
+        <UButton color="neutral" variant="ghost" @click="confirmForget = false">Cancel</UButton>
+        <UButton color="error" data-testid="confirm-forget" @click="forgetSync">Delete</UButton>
+      </template>
+    </UModal>
 
     <UModal :open="!!restoring" title="Restore this backup?" description="Everything PulpFrame has now (progress, libraries, settings) is replaced by the backup. Your comic files aren’t touched." @update:open="v => { if (!v) restoring = null }">
       <template #footer>

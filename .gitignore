@@ -17,3 +17,6 @@ fixtures/demo/
 
 # The deploy script copies the build here (deploy/forge-deploy.sh)
 /live/
+
+# The sync service's data in development (apps/sync)
+/apps/sync/data/

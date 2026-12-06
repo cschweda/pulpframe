@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const cat = useCatalog()
-onMounted(() => { void cat.start() })
+const sync = useSync()
+onMounted(() => { void cat.start(); sync.start() })
 </script>
 
 <template>

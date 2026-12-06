@@ -36,6 +36,7 @@ const scanPercent = computed(() => {
         </template>
         <template #right>
           <slot name="actions" />
+          <ServerStatus />
         </template>
       </UDashboardNavbar>
       <div v-if="cat.db.value === 'elsewhere'" class="flex flex-wrap items-center gap-3 border-b border-default bg-elevated px-4 py-3" data-testid="elsewhere">

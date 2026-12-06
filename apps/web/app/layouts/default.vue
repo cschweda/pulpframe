@@ -3,7 +3,8 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const cat = useCatalog()
 const settings = useSettings()
-onMounted(() => { void cat.start() })
+const sync = useSync()
+onMounted(() => { void cat.start(); sync.start() })
 // Settings apply app-wide (the page-cache limit) once the database is open.
 watch(cat.version, () => { void settings.load() })
 
@@ -20,6 +21,7 @@ const libraryItems = computed<NavigationMenuItem[]>(() => cat.libraries.value.ma
 const footer = computed<NavigationMenuItem[]>(() => [
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
   { label: 'Help', icon: 'i-lucide-circle-help', to: '/help' },
+  { label: 'Status', icon: 'i-lucide-activity', to: '/status' },
   { label: 'Phase 0 spike', icon: 'i-lucide-flask-conical', to: '/spike' },
 ])
 

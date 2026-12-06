@@ -11,11 +11,11 @@ PulpFrame is a free, open-source comic book library and reader that runs entirel
 - **Formats:** CBZ, CBR, CB7, PDF and folders of images.
 - **Zoom that stays out of the way.** The mouse wheel, a pinch or `+` and `−` zoom at the pointer, on one page or a two-page spread, and the zoom shows at the bottom. The wheel never turns the page.
 - **Manga, right to left.** Comics marked as manga open right to left, and any comic can be switched; arrows, clicks and spreads all follow.
-- **Take your place with you.** Save a small progress file and load it on your other computer: it merges, comic by comic, and the more recent place wins.
+- **Take your place with you.** Opt-in sync keeps your place the same on all your computers, with no account: a sync code links them, and your progress is encrypted before it leaves the computer. Or save a small progress file and load it on the other one. Either way it merges, comic by comic, and the more recent place wins.
 - **See what you've read.** A comic read to its last page gets a check in its cover's corner, and one in progress shows a bar.
 - **A menu on every cover.** Right-click a cover (or press Shift+F10) to mark it read, remove it from PulpFrame while keeping the file, or delete the file from your disk after a warning.
 
-> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done, though frame view is out of the app for now (below); Phase 4 (the desktop app) is done, and v0.1.0 was the first release. Phase 5 (sync and manga, [plan](docs/phase5-plan.md)) has begun: right-to-left reading, the next issue and a progress file that carries your place between computers are in. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
+> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done, though frame view is out of the app for now (below); Phase 4 (the desktop app) is done, and v0.1.0 was the first release. Phase 5 (sync and manga, [plan](docs/phase5-plan.md)) has begun: right-to-left reading, the next issue, a progress file, and opt-in encrypted sync between computers are in. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
 
 ## Frame view is on hold
 
@@ -55,9 +55,9 @@ PulpFrame's reader is a static web app served from a DigitalOcean droplet. **Com
 
 The droplet also runs a few small services around the reader:
 
-- **Demo library** (Phase 1): a handful of public-domain comics and pulps so you can try PulpFrame before connecting your own folders.
+- **Demo library** (Phase 1): four public-domain comics from 1940 to 1950, so you can try PulpFrame before connecting your own folders.
 - **Privacy-friendly analytics** (Phase 1): anonymous page views only, self-hosted.
-- **Sync** (Phase 5, opt-in): carries your reading progress between computers. It stores only small progress data, never comic files.
+- **Sync** (Phase 5, opt-in): carries your reading progress between computers. It stores only encrypted progress data under an anonymous ID (it can't read it), never comic files. A status light at the top of each page shows whether it's up. Code: `apps/sync`, no dependencies.
 
 ## Docs
 

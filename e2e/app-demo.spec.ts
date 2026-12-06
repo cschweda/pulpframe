@@ -12,10 +12,10 @@ test('try the demo: scan over HTTP, credits, read a page', async ({ page }) => {
   await page.getByTestId('try-demo').click()
   await expect(page).toHaveURL(/\/libraries\/http-/)
   await expect(page.getByTestId('library-summary')).toContainText('4 comics', { timeout: 150_000 })
-  await expect(page.getByTestId('credits')).toContainText('David Revoy')
+  await expect(page.getByTestId('credits')).toContainText('Public Domain Mark')
   await expect(page.getByRole('navigation').getByRole('link', { name: /PulpFrame demo/ })).toBeVisible()
 
-  await page.getByTestId('cover-card').filter({ hasText: 'Pepper and Carrot' }).click()
+  await page.getByTestId('cover-card').filter({ hasText: 'Pirates Comics #2' }).click()
   await expect(page.getByTestId('position')).toHaveText(/Page 1 of \d+/, { timeout: 30_000 })
   await expect(page.getByTestId('page-image')).toHaveAttribute('src', /^blob:/)
 
