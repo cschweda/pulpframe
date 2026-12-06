@@ -11,7 +11,35 @@ PulpFrame is a free, open-source comic book library and reader that runs entirel
 - **Formats:** CBZ, CBR, CB7, PDF and folders of images.
 - **Frame view that remembers.** Panels are detected once, cached, and can be corrected by hand.
 
-> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done; Phase 4 (the desktop app) is under way. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
+> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done; Phase 4 (the desktop app) is done, and v0.1.0 is the first release. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
+
+## Get PulpFrame
+
+**On the web:** pulpframe.com (coming soon). Until it's live, run it from this repo with `pnpm dev` (see [Development](#development)).
+
+**On Windows and Linux:** download the installer from the [latest release](https://github.com/cschweda/pulpframe/releases/latest), under *Assets*.
+
+| System | File |
+|---|---|
+| Windows 10 and 11 (64-bit) | `PulpFrame_<version>_x64-setup.exe`, or the `.msi` |
+| Debian, Ubuntu | `PulpFrame_<version>_amd64.deb`: `sudo apt install ./PulpFrame_<version>_amd64.deb` |
+| Fedora, openSUSE | `PulpFrame-<version>-1.x86_64.rpm` |
+| Any other Linux | `PulpFrame_<version>_amd64.AppImage`: `chmod +x` it, then run it |
+
+The Windows installer isn't code-signed yet. If SmartScreen says *"Windows protected your PC"*, choose **More info**, then **Run anyway**.
+
+**On a Mac:** there's no download yet. A Mac app from the internet has to be signed and notarized with a paid Apple developer account, which PulpFrame doesn't have yet. Until then, the same app builds on your own Mac with one command, and opens there with no warning. You need the Xcode Command Line Tools (`xcode-select --install`), [Rust](https://rustup.rs) (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`), Node 24 or later, and pnpm (`corepack enable`):
+
+```bash
+git clone https://github.com/cschweda/pulpframe.git
+cd pulpframe
+pnpm install
+pnpm desktop:mac
+```
+
+The first build takes a few minutes. Then drag `apps/desktop/src-tauri/target/release/bundle/macos/PulpFrame.app` to **Applications**. To update, run `git pull`, `pnpm install` and `pnpm desktop:mac` again, and replace the app.
+
+**Try it with no comics of your own:** **Try the demo** on the home page. The desktop app and a fresh clone of this repo come with a sample comic: the cover and first story, "The Sea Witch", of *Pirates Comics* 1 (Hillman, 1950), which is in the public domain (`samples/`).
 
 ## How it's hosted
 
@@ -65,7 +93,9 @@ node scripts/desktop-self-test.mjs             # run the built app on a folder o
 (cd apps/desktop/src-tauri && cargo test)      # the Rust side's tests
 ```
 
-GitHub Actions builds the installers for macOS, Windows and Linux and runs the self-test on each (`.github/workflows/desktop.yml`). A `v*` tag puts them on a draft release. They aren't code-signed yet: on a Mac, right-click the app and choose **Open** the first time; on Windows, choose **More info**, then **Run anyway**.
+GitHub Actions builds the app for macOS, Windows and Linux and runs the self-test on each (`.github/workflows/desktop.yml`). A `v*` tag puts the Windows and Linux installers on a draft release. The Mac build stays a CI artifact until the app can be signed.
+
+`samples/` holds the sample comic, rebuilt from the test comics with `bash scripts/build-sample.sh`. Every build serves it at `/sample/`; it's the demo in the desktop app, and wherever the full demo library (`scripts/build-demo.py`) isn't built.
 
 ## Branding
 

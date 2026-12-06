@@ -28,16 +28,8 @@ async function add() {
   }
 }
 
-/**
- * The desktop app's demo comes from the website: offer it only when the
- * website answers (it may be offline, or not live yet). The web app serves its own.
- */
-const demoReachable = ref(!isDesktop())
-onMounted(async () => {
-  if (!isDesktop()) return
-  const url = new URL('manifest.json', useRuntimeConfig().public.desktopDemoUrl as string)
-  demoReachable.value = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5000) }).then(r => r.ok, () => false)
-})
+/** The demo is the four-comic demo library, or the one sample comic (the desktop app, a fresh clone). */
+const demoIsSample = !!useRuntimeConfig().public.demoIsSample
 
 const demoError = ref('')
 const addingDemo = ref(false)
@@ -67,9 +59,10 @@ async function tryDemo() {
       </p>
       <div class="mt-6 flex flex-wrap justify-center gap-3">
         <UButton size="lg" icon="i-lucide-folder-plus" :loading="adding" @click="add">Add a library…</UButton>
-        <UButton v-if="demoReachable" size="lg" color="neutral" variant="outline" icon="i-lucide-sparkles" :loading="addingDemo" data-testid="try-demo" @click="tryDemo">Try the demo</UButton>
+        <UButton size="lg" color="neutral" variant="outline" icon="i-lucide-sparkles" :loading="addingDemo" data-testid="try-demo" @click="tryDemo">Try the demo</UButton>
       </div>
-      <p v-if="demoReachable" class="mt-3 text-sm text-muted">The demo is four public-domain and Creative Commons comics, downloaded as you read them.</p>
+      <p v-if="demoIsSample" class="mt-3 text-sm text-muted">The demo is a public-domain comic from 1950 that comes with PulpFrame: the cover and first story of <i>Pirates Comics</i> 1.</p>
+      <p v-else class="mt-3 text-sm text-muted">The demo is four public-domain and Creative Commons comics, downloaded as you read them.</p>
       <p v-if="cat.folderMode() === 'session'" class="mt-3 text-sm text-muted" data-testid="session-note">
         This browser can't keep a folder connected, so you pick it again on each visit. Your progress and panel corrections are kept.
         Chrome and Edge remember the folder.

@@ -19,7 +19,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' blob: data:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost pulpfile: http://pulpfile.localhost https://pulpframe.com",
+        "connect-src": "'self' ipc: http://ipc.localhost pulpfile: http://pulpfile.localhost",
         "object-src": "'none'",
         "frame-src": "'none'",
         "base-uri": "'self'",

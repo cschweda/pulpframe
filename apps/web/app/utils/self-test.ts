@@ -2,7 +2,7 @@
  * The desktop app's self-test (Phase 4): `PULPFRAME_SELFTEST=<folder>` starts
  * the real app on a folder of test comics (scripts/desktop-self-test.mjs makes
  * one) and runs a library through it: add, scan, read the first page of each
- * comic, open the reader, back up and restore, rescan. The result is printed
+ * comic, open the reader, back up and restore, rescan, add the sample comic. The result is printed
  * by the app, which then quits with its status. There is no WebDriver for the
  * macOS webview, so this is how the desktop app is tested on every system.
  */
@@ -145,6 +145,15 @@ export async function runSelfTest(d: Desktop, router: Router) {
     await step('rescan finds nothing new', async () => {
       const r = await cat.scan(ref)
       expect(!!r && r.unchanged === 4 && r.added === 0, `rescan: ${JSON.stringify(r)}`)
+    })
+    await step('the demo: the sample comic that comes with the app', async () => {
+      const demo = await cat.addDemo()
+      await until('the scan', () => cat.lastScan.value?.libraryId === demo.id && !cat.scanning.value, 120_000)
+      const r = cat.lastScan.value!.result
+      expect(r.added === 1 && r.failed.length === 0, `sample: ${JSON.stringify(r)}`)
+      const [i] = await cat.store()!.query<{ page_count: number, title: string | null }>(
+        `SELECT page_count, title FROM issue WHERE library_id = ?`, [demo.id])
+      expect(i?.page_count === 10 && i.title === 'The Sea Witch', `sample: ${JSON.stringify(i)}`)
     })
     await d.invoke('self_test_report', { ok: true, log: log.join('\n') })
   } catch (e) {

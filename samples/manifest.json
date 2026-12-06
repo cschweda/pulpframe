@@ -1,0 +1,13 @@
+{
+  "name": "PulpFrame sample",
+  "credits": [
+    "Pirates Comics 1 (Hillman, 1950), its cover and first story, \"The Sea Witch\": public domain, scans from the Internet Archive."
+  ],
+  "comics": [
+    {
+      "path": "Pirates Comics/Pirates Comics 001 (1950) - The Sea Witch.cbz",
+      "size": 4142892,
+      "mtime": 1796083200000
+    }
+  ]
+}

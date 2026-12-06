@@ -15,6 +15,7 @@ on:
       - apps/web/app/**
       - apps/web/nuxt.config.ts
       - scripts/desktop-self-test.mjs
+      - samples/**
       - .github/workflows/desktop.yml
 
 permissions:
@@ -102,8 +103,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Windows and Linux only: an unsigned Mac app from the internet won't open
+      # on current macOS, so Mac readers build it themselves (README) until it's signed.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
+          pattern: PulpFrame-{Windows,Linux}
           path: installers
           merge-multiple: true
       - name: Draft release
@@ -112,4 +116,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --draft \
             --title "PulpFrame $GITHUB_REF_NAME" \
-            --notes "Installers for macOS, Windows and Linux. They aren't code-signed yet: on a Mac, right-click the app and choose Open the first time; on Windows, choose More info, then Run anyway."
+            --notes "Installers for Windows and Linux. The Windows installer isn't code-signed yet: if SmartScreen says Windows protected your PC, choose More info, then Run anyway. There's no Mac download yet: build it on your Mac with one command, as the README says."

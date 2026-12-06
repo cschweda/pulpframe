@@ -68,12 +68,25 @@ Each step is tested, committed and pushed to `main`.
 **Step 5, installers:**
 - GitHub Actions builds the app on macOS (universal `.dmg`), Windows (`.msi` and `.exe`) and Linux (`.deb`, `.rpm`, `.AppImage`).
 - It then runs the self-test on each. All 14 steps pass on all three, including the Windows webview (WebView2, where the files are served from `http://pulpfile.localhost`) and Linux's WebKitGTK under a virtual display.
-- A `v*` tag puts the installers on a draft release. The actions are pinned to commit SHAs.
+- A `v*` tag puts the Windows and Linux installers on a draft release. The actions are pinned to commit SHAs.
+- **No Mac download yet (as in Drafter).** An unsigned app downloaded from the internet won't open on current macOS without a trip to System Settings, and signing and notarizing needs a paid Apple developer account. So the release has no Mac file, and Mac readers build the app themselves with `pnpm desktop:mac` (README). An app built on the same Mac isn't quarantined, so it opens with no warning. CI still builds and self-tests the Mac app.
+- **The first release:** v0.1.0.
 
-**Step 6, tablet mode:** waiting on a decision. A tablet's browser treats `http://<computer's address>` as an insecure page, and the web app needs a secure page (for its database and the fingerprints' SHA-256). The ways round it are a self-signed certificate (a warning on each tablet, once) or a separate, simpler tablet page.
+**The sample comic:**
+- `samples/` (committed, 4 MB) holds a public-domain sample: the cover and first story of *Pirates Comics* 1 (Hillman, 1950), built by `scripts/build-sample.sh`.
+- Every build serves it at `/sample/`. It's the demo in the desktop app, from the app's own files, so the app makes no network requests at all. The website no longer needs to serve the app or allow it with CORS, and the CSP no longer names it.
+- It's also the demo wherever the four-comic demo library isn't built, as in a fresh clone.
+- The self-test adds it (15 steps now), and a browser test covers it where the demo library isn't built.
+
+**Step 6, tablet mode: deferred.** A tablet's browser treats `http://<computer's address>` as an insecure page, and the web app needs a secure one for its database and the fingerprints' SHA-256. The ways round that both cost more than the feature is worth now:
+- A self-signed certificate shows an alarming warning on each tablet.
+- A separate tablet page is a second reader to build and keep secure, and it would put a server on the home network.
+
+It was always optional (design.md §10). It can come back once the site and the desktop app have users who ask for it. Until then, a tablet can use the web app directly.
 
 ## Out of scope for Phase 4
 
-- Code signing and notarization (needs paid certificates; the user's call).
+- Code signing and notarization (needs paid certificates): Mac readers build the app themselves until then.
+- Tablet mode (deferred, above).
 - Auto-update.
 - Sync between computers, right-to-left reading (Phase 5).

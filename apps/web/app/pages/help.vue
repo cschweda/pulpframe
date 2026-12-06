@@ -68,7 +68,7 @@ const editorKeys = [
           <li>PulpFrame scans the folder: it reads each comic's cover, page count and details. Covers appear as they're found. The first scan of a big library takes a while; after that, only new and changed files are read.</li>
           <li>Pick a cover to read. PulpFrame remembers where you stopped.</li>
         </ol>
-        <p>No comics to hand? <strong>Try the demo</strong> on the home page adds four public-domain and Creative Commons comics, downloaded as you read them.</p>
+        <p>No comics to hand? <strong>Try the demo</strong> on the home page adds a few public-domain comics to read. In the desktop app it's a sample comic that comes with the app: the cover and first story of <i>Pirates Comics</i> 1 (1950).</p>
         <p>Formats: CBZ, CBR, CB7, PDF, and folders of images (JPEG, PNG, GIF, WebP, AVIF, JPEG XL where the browser supports it).</p>
       </section>
 
@@ -163,7 +163,7 @@ const editorKeys = [
           <li>PulpFrame works in current versions of <strong>Chrome, Edge, Firefox and Safari</strong> on a computer.</li>
           <li><strong>Chrome and Edge</strong> remember your folders between visits.</li>
           <li><strong>Firefox and Safari</strong> can't keep a folder connected, so after you close the tab each library asks you to pick its folder again. Your progress and corrections are kept, and only changes are scanned.</li>
-          <li>After your first visit, PulpFrame works <strong>offline</strong>: it opens and reads your comics with no network. Only the demo library needs one. Chrome and Edge can also install it as an app (Settings → Offline).</li>
+          <li>After your first visit, PulpFrame works <strong>offline</strong>: it opens and reads your comics with no network. Only the website's demo library needs one. Chrome and Edge can also install it as an app (Settings → Offline).</li>
           <li>PulpFrame can be open in one tab at a time; another tab offers <strong>Use here</strong>.</li>
         </ul>
       </section>
@@ -176,8 +176,9 @@ const editorKeys = [
           <li>A library on a drive that isn't plugged in says so. Plug the drive in and choose <strong>Look again</strong>; your place is kept.</li>
           <li>Your catalog, progress and corrections are kept in the app's own data folder, not in a browser. A backup from the app can be restored in a browser, and the other way round.</li>
           <li>Saving a backup or panel maps asks where to put the file.</li>
+          <li>It needs no network at all: it makes no requests of its own, and its demo comic comes with it.</li>
         </ul>
-        <p>The installers aren't signed yet. On a Mac, the first time, right-click (or Control-click) the app and choose <strong>Open</strong>. On Windows, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        <p>The Windows and Linux apps are on PulpFrame's GitHub releases page. The Windows installer isn't signed yet, so if Windows says it protected your PC, choose <strong>More info</strong>, then <strong>Run anyway</strong>. There's no Mac download yet, as a Mac app from the internet has to be signed with a paid Apple account; until then, the Mac app builds on your own Mac with one command (see the README).</p>
       </section>
 
       <section id="privacy" aria-labelledby="privacy-h" class="help-section">

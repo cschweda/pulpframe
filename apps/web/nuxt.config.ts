@@ -13,10 +13,16 @@ const panelLabelsDir = fileURLToPath(new URL('../../packages/panels/fixtures/lab
 const panelPages = existsSync(panelPagesDir) ? readdirSync(panelPagesDir).filter(f => /\.(jpe?g|png|webp)$/i.test(f)).sort() : []
 // The demo library (scripts/build-demo.py; not committed), served at /demo/ in development.
 const demoDir = fileURLToPath(new URL('../../fixtures/demo', import.meta.url))
+// The sample comic (scripts/build-sample.sh; committed, 4 MB), served at /sample/ by
+// every build, the desktop app's included: it works with no download and no network.
+const sampleDir = fileURLToPath(new URL('../../samples', import.meta.url))
 // The desktop app's build (Tauri runs `pnpm generate` with TAURI_ENV_* set): no
 // service worker (the app is on disk already), and none of the development-only
 // files (the 95 MB demo, test pages) in the bundle.
 const desktop = !!process.env.TAURI_ENV_PLATFORM
+// "Try the demo" adds the demo library where it's built, and the sample comic
+// elsewhere: in the desktop app, and in a fresh clone of the repo.
+const demoIsSample = desktop || !existsSync(join(demoDir, 'manifest.json'))
 const panelLabels = existsSync(panelLabelsDir) ? readdirSync(panelLabelsDir).filter(f => f.endsWith('.json')).sort() : []
 
 /** Test pages' files and the demo library, served by the dev server and the web build. */
@@ -85,8 +91,8 @@ export default defineNuxtConfig({
     generateSW: {
       globPatterns: ['**/*.{js,mjs,css,html,wasm,svg,png}'],
       // Test pages' files, the demo, and pdf.js's decoders and fonts (cached when first used, below).
-      globIgnores: ['demo/**', 'color-test/**', 'panel-test/**', 'panel-labels/**', 'pdfjs/**'],
-      navigateFallbackDenylist: [/^\/demo\//, /^\/pdfjs\//, /^\/color-test\//, /^\/panel-(test|labels)\//],
+      globIgnores: ['demo/**', 'sample/**', 'color-test/**', 'panel-test/**', 'panel-labels/**', 'pdfjs/**'],
+      navigateFallbackDenylist: [/^\/demo\//, /^\/sample\//, /^\/pdfjs\//, /^\/color-test\//, /^\/panel-(test|labels)\//],
       runtimeCaching: [
         { urlPattern: /\/pdfjs\//, handler: 'CacheFirst', options: { cacheName: 'pdfjs', expiration: { maxEntries: 400 } } },
       ],
@@ -98,13 +104,14 @@ export default defineNuxtConfig({
   nitro: {
     publicAssets: [
       ...['wasm', 'cmaps', 'standard_fonts'].map(d => ({ dir: join(pdfjsDir, d), baseURL: `/pdfjs/${d}`, maxAge: 60 * 60 * 24 * 30 })),
-      ...desktop ? [] : devAssets(),
+      { dir: sampleDir, baseURL: '/sample' },
+    ...desktop ? [] : devAssets(),
     ],
   },
   runtimeConfig: {
     // demoUrl: where the demo library is served; NUXT_PUBLIC_DEMO_URL points it at the droplet.
-    // desktopDemoUrl: the desktop app has no server of its own, so its demo comes from the website.
-    public: { panelPages, panelLabels, demoUrl: '/demo/', desktopDemoUrl: 'https://pulpframe.com/demo/' },
+    // demoIsSample: it's the one sample comic, not the four-comic demo (the home page says which).
+    public: { panelPages, panelLabels, demoUrl: demoIsSample ? '/sample/' : '/demo/', demoIsSample },
   },
   vite: {
     // SQLite-WASM finds sqlite3.wasm next to its own module (import.meta.url); pre-bundling would move it.

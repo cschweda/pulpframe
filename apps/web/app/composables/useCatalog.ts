@@ -54,9 +54,8 @@ function folderSource(): LibrarySource {
 }
 /** The read-only libraries served over HTTP (the demo). */
 function httpSource(): HttpSource {
-  // The desktop app has no server of its own: its demo comes from the website.
-  const config = useRuntimeConfig().public
-  const url = isDesktop() ? config.desktopDemoUrl as string : config.demoUrl as string
+  // In the desktop app the demo is the sample comic, from the app's own files.
+  const url = useRuntimeConfig().public.demoUrl as string
   return (http ??= new HttpSource(new URL(url, location.href).href, localStorage))
 }
 /** The source that reads a library: folders on disk, or files over HTTP. */
