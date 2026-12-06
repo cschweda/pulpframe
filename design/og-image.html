@@ -66,8 +66,7 @@ h1{font-family:Anton;font-weight:400;font-size:120px;line-height:.92;color:var(-
 .page{position:absolute;left:640px;top:92px;width:330px;height:452px;background:#e9dcbc;transform:rotate(-5deg);
   padding:12px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1.15fr 1fr;gap:9px;
   box-shadow:0 24px 60px rgba(0,0,0,.75),0 0 0 2px var(--ink);z-index:4}
-.p{position:relative;overflow:hidden;border:2.5px solid #14100d;filter:brightness(.42) saturate(.8)}
-.p.on{filter:none}
+.p{position:relative;overflow:hidden;border:2.5px solid #14100d}
 .p1{grid-column:1/3;background:linear-gradient(#f08a2c,#e2361f 70%,#7a1d10)}
 .p1:before{content:"";position:absolute;inset:0;background:radial-gradient(circle,rgba(20,16,13,.45) 1.5px,transparent 2.1px) 0 0/7px 7px}
 .p1 .sun{position:absolute;width:70px;height:70px;border-radius:50%;background:#ffd76a;left:58%;top:18%}
@@ -92,11 +91,17 @@ h1{font-family:Anton;font-weight:400;font-size:120px;line-height:.92;color:var(-
 .p5:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(100deg,transparent 0 14px,rgba(242,228,196,.18) 14px 16px)}
 .p5 .cap{position:absolute;right:8px;bottom:8px;background:var(--yellow);border:2px solid #14100d;font-family:Alfa;font-size:13px;padding:4px 8px;color:#14100d}
 
-/* frame-view highlight (over panel 3, in page space) */
-.focus{position:absolute;z-index:5;border:3px solid var(--yellow);box-shadow:0 0 0 2px var(--ink),0 0 28px rgba(244,182,48,.7);pointer-events:none}
+/* the magnifying glass: panel 3, zoomed */
+.loupe{position:absolute;z-index:6;width:230px;height:230px;border-radius:50%;overflow:hidden;
+  border:7px solid var(--yellow);box-shadow:0 0 0 3px var(--ink),0 0 0 6px var(--paper),0 22px 50px rgba(0,0,0,.7)}
+.loupe .zoomed{position:absolute;transform-origin:0 0}
+.loupe:after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.28),transparent 42%)}
+.handle{position:absolute;z-index:5;width:30px;height:120px;background:linear-gradient(90deg,#7a1d10,#e2361f 45%,#7a1d10);
+  border:3px solid var(--ink);border-radius:8px;transform-origin:50% 0}
 .hud{position:absolute;left:712px;top:556px;z-index:7;display:flex;align-items:center;gap:12px;background:rgba(15,12,10,.92);
   border:2px solid var(--yellow);padding:7px 14px;font-family:Oswald;font-weight:600;font-size:16px;letter-spacing:.16em;color:var(--paper)}
 .hud .arr{color:var(--yellow);font-size:14px}
+.hud .zoom{color:var(--yellow);border-left:2px solid rgba(242,228,196,.35);padding-left:12px}
 </style></head>
 <body>
 <div class="rays"></div><div class="dots"></div><div class="dots2"></div>
@@ -106,8 +111,8 @@ h1{font-family:Anton;font-weight:400;font-size:120px;line-height:.92;color:var(-
 <div class="left">
   <div class="mast"><span class="tag">COMIC BOOK LIBRARY &amp; READER</span><span class="vol">VOL. 1 · NO. 1</span></div>
   <h1>PULPFRAME</h1>
-  <div class="sub">Page by page. <span>Or frame by frame.</span></div>
-  <div class="desc">Point it at your folders of comics and old pulp magazines. Your whole collection, in full color, right in the browser.</div>
+  <div class="sub">Page by page. <span>Up close.</span></div>
+  <div class="desc">Point it at your folders of comics and old pulp magazines. Your whole collection, in full color, in the browser or on the desktop.</div>
   <div class="chips"><span class="chip hl">CBZ</span><span class="chip hl">CBR</span><span class="chip hl">CB7</span><span class="chip hl">PDF</span><span class="chip">FULL COLOR</span></div>
 </div>
 <div class="foot"><b>pulpframe.com</b><i></i><span>YOUR FILES NEVER LEAVE YOUR COMPUTER</span></div>
@@ -127,18 +132,23 @@ h1{font-family:Anton;font-weight:400;font-size:120px;line-height:.92;color:var(-
   <div class="p p4"><div class="sw"></div><div class="hilt"></div></div>
   <div class="p p5"><div class="cap">MEANWHILE…</div></div>
 </div>
-<div class="focus" id="focus"></div>
-<div class="hud"><span class="arr">◀</span>FRAME 3 / 5<span class="arr">▶</span></div>
+<div class="handle" id="handle"></div>
+<div class="loupe" id="loupe"></div>
+<div class="hud"><span class="arr">◀</span>PAGE 3 / 22<span class="arr">▶</span><span class="zoom">⊕ 200%</span></div>
 
 <script>
-// place focus ring around panel 3 using its rotated bounding box
-const t=document.getElementById('target'), f=document.getElementById('focus'), pg=document.querySelector('.page');
-const pr=pg.getBoundingClientRect();
-// panel position within page (unrotated) then apply same rotation around page center
-const w=t.offsetWidth,h=t.offsetHeight,x=t.offsetLeft,y=t.offsetTop;
-f.style.width=(w+14)+'px';f.style.height=(h+14)+'px';
-f.style.left=(pg.offsetLeft+x-7)+'px';f.style.top=(pg.offsetTop+y-7)+'px';
-f.style.transformOrigin=`${pg.offsetWidth/2-x+7}px ${pg.offsetHeight/2-y+7}px`;
-f.style.transform='rotate(-5deg)';
+// The magnifying glass shows panel 3 (the moonlit figure) at 2x, held over the page.
+const t=document.getElementById('target'), loupe=document.getElementById('loupe'), handle=document.getElementById('handle');
+const r=t.getBoundingClientRect(), Z=2, D=230;
+const lx=r.left+r.width/2-D/2+18, ly=r.top+r.height/2-D/2+6;
+loupe.style.left=lx+'px'; loupe.style.top=ly+'px';
+const z=t.cloneNode(true); z.removeAttribute('id'); z.classList.add('zoomed');
+z.style.width=t.offsetWidth+'px'; z.style.height=t.offsetHeight+'px';
+// centre the panel's balloon-and-figure area in the glass
+const cx=t.offsetWidth*0.40, cy=t.offsetHeight*0.36;
+z.style.transform=`translate(${D/2-7-cx*Z}px,${D/2-7-cy*Z}px) scale(${Z}) rotate(-5deg)`;
+loupe.appendChild(z);
+handle.style.left=(lx+D/2-15+Math.sin(-0.55)*-D*0.42)+'px'; handle.style.top=(ly+D/2+Math.cos(-0.55)*D*0.42)+'px';
+handle.style.transform='rotate(-32deg)';
 </script>
 </body></html>

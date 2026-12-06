@@ -51,7 +51,7 @@ async function tryDemo() {
   <AppPanel title="Home">
     <div v-if="cat.db.value === 'owner' && !cat.libraries.value.length" class="mx-auto max-w-xl py-16 text-center" data-testid="empty-home">
       <UIcon name="i-lucide-book-open" class="mx-auto size-12 text-primary" />
-      <h1 class="mt-4 text-2xl font-bold">Read your comics, frame by frame</h1>
+      <h1 class="mt-4 text-2xl font-bold">Read your comics up close</h1>
       <p class="mt-2 text-muted">
         Pick the one folder that holds your comics, such as <span class="font-mono">comics/</span>: everything in its subfolders
         is included, however many there are (CBZ, CBR, CB7, PDF or folders of images). PulpFrame reads them where they are:

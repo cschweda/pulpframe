@@ -77,7 +77,7 @@ export default defineNuxtConfig({
     manifest: {
       name: 'PulpFrame',
       short_name: 'PulpFrame',
-      description: 'Read your comics frame by frame. Your files never leave your computer.',
+      description: 'Read your comics up close. Your files never leave your computer.',
       theme_color: '#2b1d17',
       background_color: '#2b1d17',
       display: 'standalone',

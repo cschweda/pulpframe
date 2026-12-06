@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PulpFrame",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.pulpframe.app",
   "build": {
     "frontendDist": "../../web/.output/public",
@@ -31,7 +31,7 @@
     "active": true,
     "targets": "all",
     "category": "Entertainment",
-    "shortDescription": "Read your comics frame by frame",
+    "shortDescription": "Read your comics up close",
     "longDescription": "A free, open-source comic library and reader. Your files never leave your computer.",
     "copyright": "\u00a9 Christopher Schweda. MIT License.",
     "license": "MIT",

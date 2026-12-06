@@ -2,7 +2,7 @@
 
 # PulpFrame
 
-**Read your comics frame by frame.**
+**Read your comics up close.**
 
 PulpFrame is a free, open-source comic book library and reader that runs entirely in your browser. Point it at your folders of comics (and old pulp magazines), then read them page by page in full color, zooming in as close as you like.
 
