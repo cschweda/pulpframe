@@ -39,6 +39,9 @@ function clean(s: string): string {
 
 /** Series, number, volume, year and title from a file name (and its folder, for bare numbers). */
 export function parseFileName(fileName: string, relPath?: string): NameMetadata {
+  // Disk names are short; a longer one (from a manifest) is cut, so the regexes below stay quick.
+  fileName = fileName.slice(0, 512)
+  relPath = relPath?.slice(-2048)
   let s = fileName.replace(ARCHIVE_EXT, '')
   let year: number | null = null
   // (1971), (Hillman 1950), [Fiction House], (c2c), (Scanner-Group): years are kept, the rest dropped.
@@ -85,17 +88,33 @@ function decode(s: string): string {
   const cdata = s.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/)
   if (cdata) return cdata[1]!
   return s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, e: string) => {
-    if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1)))
+    if (e[0] === '#') {
+      const n = e[1] === 'x' || e[1] === 'X' ? Number.parseInt(e.slice(2), 16) : Number(e.slice(1))
+      // Not a character (too big, or half a surrogate pair): the replacement character (red/blue audit, A8).
+      return n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF) ? '\uFFFD' : String.fromCodePoint(n)
+    }
     return ENTITIES[e] ?? all
   })
 }
 
-/** The catalog's fields from a ComicInfo.xml (a flat file: no XML parser needed, and it runs in workers and Node). */
+/** The largest ComicInfo.xml read; real ones, page list included, are a few KB. */
+export const MAX_COMICINFO = 1 << 20
+/** The longest field kept (a summary is the long one). */
+const MAX_FIELD = 16_384
+
+/**
+ * The catalog's fields from a ComicInfo.xml (a flat file: no XML parser needed, and it runs in workers and Node).
+ * One linear pass per field, so a hostile file can't make it slow (red/blue audit, D4 and A2).
+ */
 export function parseComicInfo(xml: string): ComicInfo {
-  if (!/<ComicInfo[\s>]/.test(xml)) return {}
+  if (xml.length > MAX_COMICINFO || !/<ComicInfo[\s>]/.test(xml)) return {}
   const field = (tag: string): string | undefined => {
-    const m = xml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))
-    const v = m ? decode(m[1]!).trim() : ''
+    const open = xml.indexOf(`<${tag}>`)
+    if (open === -1) return undefined
+    const start = open + tag.length + 2
+    const end = xml.indexOf(`</${tag}>`, start)
+    if (end === -1 || end - start > MAX_FIELD) return undefined
+    const v = decode(xml.slice(start, end)).trim()
     return v || undefined
   }
   const int = (tag: string, ok: (n: number) => boolean = () => true): number | undefined => {

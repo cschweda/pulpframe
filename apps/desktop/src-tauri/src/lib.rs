@@ -48,12 +48,37 @@ async fn library_pick(app: AppHandle, name: Option<String>) -> Result<Option<fil
 async fn save_file(app: AppHandle, request: Request<'_>) -> Result<bool, String> {
     let InvokeBody::Raw(bytes) = request.body() else { return Err("Send the file as bytes".into()) };
     let name = request.headers().get("x-file-name").and_then(|h| h.to_str().ok()).map(|s| percent_encoding::percent_decode_str(s).decode_utf8_lossy().into_owned()).unwrap_or_else(|| "pulpframe".into());
+    // Only the name is used: a path in it can't steer where the file goes (red/blue audit).
+    let name = std::path::Path::new(&name).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "pulpframe".into());
     let target = match std::env::var("PULPFRAME_SELFTEST").ok().filter(|s| !s.is_empty()) {
         Some(_) => Some(std::env::temp_dir().join(&name)),
         None => app.dialog().file().set_file_name(&name).blocking_save_file().and_then(|p| p.into_path().ok()),
     };
     let Some(target) = target else { return Ok(false) };
     std::fs::write(&target, bytes).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Delete a comic's file from a library, for good (the cover menu's "Delete file").
+/// The app asks in a system dialog of its own first, so nothing in the page can
+/// delete a file without the reader saying so. Only a regular file inside a library.
+#[tauri::command]
+async fn file_delete(app: AppHandle, id: String, rel: String) -> Result<bool, String> {
+    let libs = app.state::<files::Libraries>();
+    let path = libs.resolve(&id, &rel)?;
+    drop(files::open_checked(&path)?);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let yes = app
+        .dialog()
+        .message(format!("“{name}” will be deleted from your disk. This can't be undone.\n\n{}", path.display()))
+        .title("Delete this comic’s file?")
+        .kind(tauri_plugin_dialog::MessageDialogKind::Warning)
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom("Delete".into(), "Cancel".into()))
+        .blocking_show();
+    if !yes {
+        return Ok(false);
+    }
+    std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     Ok(true)
 }
 
@@ -128,6 +153,7 @@ pub fn run() {
             app_info,
             library_pick,
             save_file,
+            file_delete,
             self_test_report,
             self_test_log,
             files::libraries_list,

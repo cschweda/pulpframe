@@ -18,6 +18,10 @@ export interface ComicReaderOptions {
    * false paints on the main thread.
    */
   pdfWorkerRendering?: boolean
+  /** How long a library scan may spend on one file before the worker is restarted (ms). */
+  inspectTimeout?: number
+  /** For tests: make the worker. */
+  createWorker?: () => Worker
 }
 
 /** A 64 x 64 lossless JPEG XL image (fixtures/color/pages/11 JPEG XL.jxl). */
@@ -62,12 +66,21 @@ export class ComicReader {
   private pdfs = new Map<string, PdfRenderer>()
   private pdfAssetsBase: string
   private pdfWorkerRendering: boolean
+  private inspectTimeout: number
+  private createWorker: () => Worker
+  private cacheLimit: number | null = null
 
   constructor(options: ComicReaderOptions = {}) {
     this.pdfAssetsBase = options.pdfAssetsBase ?? '/pdfjs/'
     this.pdfWorkerRendering = options.pdfWorkerRendering ?? !isWebKit()
-    this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'archive' })
-    this.worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
+    this.inspectTimeout = options.inspectTimeout ?? 120_000
+    this.createWorker = options.createWorker ?? (() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'archive' }))
+    this.worker = this.start()
+  }
+
+  private start(): Worker {
+    const w = this.createWorker()
+    w.onmessage = (ev: MessageEvent<WorkerMessage>) => {
       const m = ev.data
       if (m.type === 'progress') { for (const l of this.listeners) l(m); return }
       const p = this.pending.get(m.reqId)
@@ -76,19 +89,44 @@ export class ComicReader {
       if (m.ok) p.resolve(m.result)
       else p.reject(new Error(m.error))
     }
+    // A worker that dies (out of memory on a hostile file, say) would leave every request
+    // waiting for ever, and the library's scan stuck: fail them, and start afresh (red/blue audit, A9).
+    w.onerror = (e) => { e.preventDefault?.(); this.restart(new Error('The archive reader stopped (the file may be damaged or too big); it has been restarted')) }
+    w.onmessageerror = () => this.restart(new Error('The archive reader sent something it couldn’t read; it has been restarted'))
+    return w
   }
 
-  private call<K extends Request['op']>(req: Extract<Request, { op: K }>): Promise<Responses[K]> {
+  /** Throw away the worker, fail everything it was doing, and start a new one. Open comics must be opened again. */
+  private restart(error: Error) {
+    this.worker.terminate()
+    const waiting = [...this.pending.values()]
+    this.pending.clear()
+    this.files.clear()
+    this.worker = this.start()
+    if (this.cacheLimit !== null) void this.setCacheLimit(this.cacheLimit).catch(() => {})
+    for (const p of waiting) p.reject(error)
+  }
+
+  private call<K extends Request['op']>(req: Extract<Request, { op: K }>, timeout = 0): Promise<Responses[K]> {
     const reqId = this.nextId++
     return new Promise((resolve, reject) => {
-      this.pending.set(reqId, { resolve: resolve as (v: unknown) => void, reject })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const done = <T>(f: (v: T) => void) => (v: T) => { clearTimeout(timer); f(v) }
+      this.pending.set(reqId, { resolve: done(resolve as (v: unknown) => void), reject: done(reject) })
+      if (timeout) {
+        // A file that keeps the worker busy this long is skipped: the worker is restarted (red/blue audit, A7).
+        timer = setTimeout(() => {
+          if (this.pending.has(reqId)) this.restart(new Error(`Reading this file took over ${Math.round(timeout / 1000)} s, so it was skipped`))
+        }, timeout)
+      }
       this.worker.postMessage({ ...req, reqId })
     })
   }
 
   /** Open a comic, or a collection (a ZIP of comics) to browse with `openItem`. */
   async open(file: ComicFile): Promise<Opened> {
-    const c = await this.call({ op: 'open', file })
+    // Generous: listing a big solid 7z means unpacking all of it. Past this, the worker is restarted (red/blue audit, P3).
+    const c = await this.call({ op: 'open', file }, 5 * 60_000)
     if (c.kind !== 'collection') this.files.set(c.id, file)
     return c
   }
@@ -103,7 +141,7 @@ export class ComicReader {
   page(id: string, index: number): Promise<PageResult> { return this.call({ op: 'page', id, index }) }
 
   /** For a library scan: page names, ComicInfo.xml and a cover thumbnail, caching nothing. A folder of images is passed as its files. */
-  inspect(file: ComicFile | ComicFile[], thumbWidth = 320): Promise<InspectResult> { return this.call({ op: 'inspect', file, thumbWidth }) }
+  inspect(file: ComicFile | ComicFile[], thumbWidth = 320): Promise<InspectResult> { return this.call({ op: 'inspect', file, thumbWidth }, this.inspectTimeout) }
 
   /** Draw a PDF page marked `render` into a fresh canvas (see PdfRenderer.render). */
   renderPdfPage(id: string, index: number, canvas: HTMLCanvasElement, cssWidth: number): Promise<RenderResult> {
@@ -128,7 +166,10 @@ export class ComicReader {
   /** How much the extracted-page cache holds, and its limit. */
   cacheInfo(): Promise<CacheInfo> { return this.call({ op: 'cacheInfo' }) }
   /** Set the cache's size limit; the comics read longest ago are removed to fit. */
-  setCacheLimit(bytes: number): Promise<CacheInfo> { return this.call({ op: 'setCacheLimit', bytes }) }
+  setCacheLimit(bytes: number): Promise<CacheInfo> {
+    this.cacheLimit = bytes
+    return this.call({ op: 'setCacheLimit', bytes })
+  }
 
   onProgress(fn: (p: ExtractProgress) => void): () => void {
     this.listeners.add(fn)

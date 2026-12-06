@@ -85,9 +85,7 @@ export class HttpSource implements LibrarySource {
       m = (async () => {
         const res = await this.fetcher(`${base}manifest.json`, { cache: 'no-cache' })
         if (!res.ok) throw new Error(`No library at ${base} (${res.status})`)
-        const json = await res.json() as HttpManifest
-        if (!Array.isArray(json?.comics)) throw new Error(`${base}manifest.json has no comics list`)
-        return json
+        return checkManifest(await res.json(), base)
       })()
       m.catch(() => this.manifests.delete(base))
       this.manifests.set(base, m)
@@ -113,6 +111,7 @@ export class HttpSource implements LibrarySource {
   async open(ref: LibraryRef, relPath: string): Promise<File> {
     const base = this.urlOf(ref)
     const entry = (await this.manifest(base)).comics.find(c => c.path === relPath)
+    if (!entry) throw new Error(`${relPath} isn't in this library`)
     const url = base + relPath.split('/').map(encodeURIComponent).join('/')
     const res = await this.fetcher(url)
     if (!res.ok) throw new Error(`Couldn't download ${relPath} (${res.status})`)
@@ -132,5 +131,31 @@ export class HttpSource implements LibrarySource {
 
   async remove(ref: LibraryRef): Promise<void> {
     this.save(this.saved().filter(l => l.id !== ref.id))
+  }
+}
+
+/** The most comics one manifest may list. */
+const MAX_MANIFEST_COMICS = 100_000
+
+/** A path inside the library: plain names joined by "/", no "..", ".", empty or over-long parts. */
+export function isSafeLibraryPath(path: unknown): path is string {
+  if (typeof path !== 'string' || !path || path.length > 1024) return false
+  return path.split('/').every(p => p !== '' && p !== '.' && p !== '..' && p.length <= 255 && !/[\\\u0000-\u001f]/.test(p))
+}
+
+/**
+ * A manifest checked field by field (red/blue audit, D5): a tampered one can't
+ * point outside the library's folder, break the scan with wrong types, or list
+ * millions of comics. Comics with a bad entry are left out.
+ */
+export function checkManifest(json: unknown, base = ''): HttpManifest {
+  const m = json as Partial<HttpManifest> | null
+  if (!m || typeof m !== 'object' || !Array.isArray(m.comics)) throw new Error(`${base}manifest.json has no comics list`)
+  if (m.comics.length > MAX_MANIFEST_COMICS) throw new Error(`${base}manifest.json lists over ${MAX_MANIFEST_COMICS} comics`)
+  const num = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0
+  return {
+    name: typeof m.name === 'string' ? m.name.slice(0, 200) : 'Library',
+    comics: m.comics.filter(c => c && isSafeLibraryPath(c.path) && num(c.size) && num(c.mtime)),
+    ...(Array.isArray(m.credits) ? { credits: m.credits.filter((c): c is string => typeof c === 'string').slice(0, 100).map(c => c.slice(0, 1000)) } : {}),
   }
 }

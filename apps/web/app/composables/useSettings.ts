@@ -26,6 +26,27 @@ export interface StorageSettings {
 }
 export const DEFAULT_STORAGE: StorageSettings = { cacheLimitGb: 2 }
 
+/**
+ * Settings as stored, checked key by key: a value that isn't one of the
+ * allowed ones (from a hand-made backup, say) falls back to the default
+ * (red/blue audit, D6).
+ */
+export function cleanReader(raw: unknown): ReaderSettings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const pick = <T>(v: unknown, allowed: readonly T[], d: T): T => (allowed.includes(v as T) ? v as T : d)
+  return {
+    fit: pick(r.fit, ['page', 'width', 'height', 'actual'] as const, DEFAULT_READER.fit),
+    spread: pick(r.spread, ['single', 'spread'] as const, DEFAULT_READER.spread),
+    wideAlone: typeof r.wideAlone === 'boolean' ? r.wideAlone : DEFAULT_READER.wideAlone,
+    background: pick(r.background, ['dark', 'black', 'light'] as const, DEFAULT_READER.background),
+    letterKeys: typeof r.letterKeys === 'boolean' ? r.letterKeys : DEFAULT_READER.letterKeys,
+  }
+}
+export function cleanStorage(raw: unknown): StorageSettings {
+  const gb = (raw as { cacheLimitGb?: unknown } | null)?.cacheLimitGb
+  return { cacheLimitGb: typeof gb === 'number' && Number.isFinite(gb) && gb >= 0 && gb <= 64 ? gb : DEFAULT_STORAGE.cacheLimitGb }
+}
+
 const reader = ref<ReaderSettings>({ ...DEFAULT_READER })
 const storage = ref<StorageSettings>({ ...DEFAULT_STORAGE })
 let loaded = false
@@ -39,8 +60,8 @@ export function useSettings() {
     const rows = await s.query<{ key: string, value_json: string }>(`SELECT key, value_json FROM settings WHERE key IN ('reader', 'storage')`)
     for (const r of rows) {
       try {
-        if (r.key === 'reader') reader.value = { ...DEFAULT_READER, ...JSON.parse(r.value_json) as Partial<ReaderSettings> }
-        else storage.value = { ...DEFAULT_STORAGE, ...JSON.parse(r.value_json) as Partial<StorageSettings> }
+        if (r.key === 'reader') reader.value = cleanReader(JSON.parse(r.value_json))
+        else storage.value = cleanStorage(JSON.parse(r.value_json))
       } catch {}
     }
     loaded = true

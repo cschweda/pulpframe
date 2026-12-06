@@ -31,6 +31,10 @@ export interface RenderResult {
   height: number
 }
 
+/** The most pixels one PDF page is drawn at (pdf.js's viewer uses the same). */
+const MAX_CANVAS_PIXELS = 16_777_216
+const RENDER_TIMEOUT_MS = 30_000
+
 export class PdfRenderer {
   private doc: Promise<PDFDocumentProxy>
   private task: ReturnType<typeof getDocument>
@@ -44,6 +48,9 @@ export class PdfRenderer {
       cMapUrl: `${assetsBase}cmaps/`,
       standardFontDataUrl: `${assetsBase}standard_fonts/`,
       wasmUrl: `${assetsBase}wasm/`,
+      // Limits on what a hostile PDF can make pdf.js allocate (red/blue audit, P5).
+      maxImageSize: 100_000_000,
+      canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4,
     })
     this.doc = this.task.promise
   }
@@ -58,12 +65,22 @@ export class PdfRenderer {
     const doc = await this.doc
     const page = await doc.getPage(index + 1)
     const base = page.getViewport({ scale: 1 })
-    const scale = (cssWidth * (globalThis.devicePixelRatio || 1)) / base.width
+    let scale = (cssWidth * (globalThis.devicePixelRatio || 1)) / base.width
+    // A canvas the size of the page as drawn, but never over MAX_CANVAS_PIXELS: a page
+    // 1 pt wide would otherwise ask for a canvas no browser can make (red/blue audit, P5).
+    scale = Math.min(scale, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, base.width * base.height)))
     const viewport = page.getViewport({ scale })
-    canvas.width = Math.floor(viewport.width)
-    canvas.height = Math.floor(viewport.height)
-    await page.render({ canvas, viewport }).promise
-    page.cleanup()
+    canvas.width = Math.max(1, Math.floor(viewport.width))
+    canvas.height = Math.max(1, Math.floor(viewport.height))
+    const task = page.render({ canvas, viewport })
+    // A page that takes this long (millions of drawing operations) is given up on.
+    const timer = setTimeout(() => task.cancel(), RENDER_TIMEOUT_MS)
+    try {
+      await task.promise
+    } finally {
+      clearTimeout(timer)
+      page.cleanup()
+    }
     return { ms: performance.now() - t0, width: canvas.width, height: canvas.height }
   }
 

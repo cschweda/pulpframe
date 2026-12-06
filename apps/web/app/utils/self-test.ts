@@ -138,7 +138,7 @@ export async function runSelfTest(d: Desktop, router: Router) {
     })
     await step('refuse a file that isn’t a backup', async () => {
       const err = await cat.importBackup(new Blob(['not a database, just text that is long enough to look like a file'])).then(() => null, (e: Error) => e)
-      expect(!!err && /Not a PulpFrame backup/.test(err.message), `accepted junk: ${err?.message}`)
+      expect(!!err && /isn’t a backup PulpFrame can use/.test(err.message), `accepted junk: ${err?.message}`)
       const n = await cat.store()!.query<{ n: number }>(`SELECT count(*) AS n FROM issue`)
       expect(n[0]!.n === 4, 'the catalog changed')
     })

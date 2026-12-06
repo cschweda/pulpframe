@@ -78,7 +78,18 @@ test.describe('local database', () => {
 
     // Something that isn't a database is refused, and the data stays.
     await page.getByTestId('import-backup').setInputFiles({ name: 'nope.sqlite3', mimeType: 'application/octet-stream', buffer: Buffer.from('not a database at all, just text that is long enough') })
-    await expect(page.getByRole('alert')).toContainText('Not a PulpFrame backup')
+    await expect(page.getByRole('alert')).toContainText('isn’t a backup PulpFrame can use')
+    await expect(rows(page).filter({ hasText: 'Backed up' })).toHaveCount(1)
+
+    // Red/blue audit D1: a backup from a "newer" PulpFrame (user_version 99, at byte 60 of the
+    // header) used to replace the database and then fail, for good. Now it's refused first.
+    const newer = Buffer.from(readFileSync(file))
+    newer.writeUInt32BE(99, 60)
+    await page.getByTestId('import-backup').setInputFiles({ name: 'newer.sqlite3', mimeType: 'application/octet-stream', buffer: newer })
+    await expect(page.getByRole('alert')).toContainText('newer PulpFrame')
+    await expect(rows(page).filter({ hasText: 'Backed up' })).toHaveCount(1)
+    await page.reload()
+    await ready(page)
     await expect(rows(page).filter({ hasText: 'Backed up' })).toHaveCount(1)
   })
 

@@ -132,6 +132,19 @@ DROP TABLE library;
 ALTER TABLE library_new RENAME TO library;
 `,
   },
+  {
+    version: 5,
+    name: 'comics removed from PulpFrame (the cover menu)',
+    // Kept by path, so a rescan doesn't bring them back. Forgotten with their library.
+    sql: `
+CREATE TABLE hidden_comic (
+  library_id       TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE,
+  rel_path         TEXT NOT NULL,
+  hidden_at        TEXT NOT NULL,
+  PRIMARY KEY (library_id, rel_path)
+) STRICT;
+`,
+  },
 ]
 
 /** The minimal database surface migrations need (sqlite-wasm's oo1 DB fits). */

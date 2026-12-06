@@ -33,6 +33,7 @@ const gridKeys = [
   ['Home, End', 'First or last cover in the row (with Ctrl: in the whole list)'],
   ['Page Up, Page Down', 'A screen up or down'],
   ['Enter', 'Open the comic'],
+  ['Shift+F10, Menu key', 'The cover’s menu: mark read, remove, delete'],
 ]
 </script>
 
@@ -70,6 +71,9 @@ const gridKeys = [
           <li><strong>Remove</strong> only takes the library out of PulpFrame. Your files are never touched, and your place in each comic is kept, so adding the folder again brings it all back.</li>
           <li>Moved or renamed a file? PulpFrame recognizes a comic by its content, not its name, so your progress follows it.</li>
           <li>A file that can't be read (damaged, or not really a comic) is listed after the scan with the reason. The rest of the library still works.</li>
+          <li>Right-click a cover (or press <kbd>Shift</kbd>+<kbd>F10</kbd>) for its menu: open it, mark it read or unread, or remove it.</li>
+          <li><strong>Remove from PulpFrame</strong> takes one comic out and keeps it out of later scans. The file stays on your disk. The library's page counts removed comics and can show them again.</li>
+          <li><strong>Delete file…</strong> deletes the comic's file from your disk, for good: it doesn't go to the Trash or Recycle Bin. PulpFrame warns you first, and the desktop app asks once more. In Chrome and Edge the browser also asks to let PulpFrame change the folder. Firefox and Safari can't delete files, so there it's not offered.</li>
         </ul>
         <p>Chrome and Edge remember your folders. After the browser restarts they may ask for your OK again: one <strong>Reconnect libraries</strong> click covers them all. The desktop app never needs to ask.</p>
       </section>
@@ -78,6 +82,7 @@ const gridKeys = [
         <h2 id="browsing-h">Finding comics</h2>
         <ul>
           <li><strong>Home</strong> shows the comics you're reading and the ones added most recently.</li>
+          <li>A comic you've read to the last page has a green check in its cover's corner. A bar along the bottom of the cover shows how far you are in one you're reading.</li>
           <li><strong>All comics</strong>, and each library, can be searched by title, series, number or year, filtered (unread, in progress, finished), and grouped by series or by folder.</li>
           <li>Series and issue numbers come from the comic's <code>ComicInfo.xml</code> when it has one, otherwise from the file name, such as <code>Conan the Barbarian 012 (1971).cbz</code>.</li>
         </ul>
@@ -149,7 +154,7 @@ const gridKeys = [
 
       <section id="privacy" aria-labelledby="privacy-h" class="help-section">
         <h2 id="privacy-h">Privacy</h2>
-        <p>Your comics never leave your computer: PulpFrame reads them straight from your disk and never changes them. There's no account. Your progress and settings are stored on this computer only: in this browser, or in the desktop app's data folder.</p>
+        <p>Your comics never leave your computer: PulpFrame reads them straight from your disk and never changes them, unless you choose <strong>Delete file…</strong> on a cover. There's no account. Your progress and settings are stored on this computer only: in this browser, or in the desktop app's data folder.</p>
       </section>
 
       <section id="accessibility" aria-labelledby="accessibility-h" class="help-section">

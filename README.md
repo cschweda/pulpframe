@@ -10,6 +10,8 @@ PulpFrame is a free, open-source comic book library and reader that runs entirel
 - **Multiple libraries.** Add as many folders as you like.
 - **Formats:** CBZ, CBR, CB7, PDF and folders of images.
 - **Zoom that stays out of the way.** The mouse wheel, a pinch or `+` and `−` zoom at the pointer, on one page or a two-page spread, and the zoom shows at the bottom. The wheel never turns the page.
+- **See what you've read.** A comic read to its last page gets a check in its cover's corner, and one in progress shows a bar.
+- **A menu on every cover.** Right-click a cover (or press Shift+F10) to mark it read, remove it from PulpFrame while keeping the file, or delete the file from your disk after a warning.
 
 > **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done, though frame view is out of the app for now (below); Phase 4 (the desktop app) is done, and v0.1.0 is the first release. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
 
@@ -99,6 +101,77 @@ node scripts/desktop-self-test.mjs             # run the built app on a folder o
 GitHub Actions builds the app for macOS, Windows and Linux and runs the self-test on each (`.github/workflows/desktop.yml`). A `v*` tag puts the Windows and Linux installers on a draft release. The Mac build stays a CI artifact until the app can be signed.
 
 `samples/` holds the sample comic, rebuilt from the test comics with `bash scripts/build-sample.sh`. Every build serves it at `/sample/`; it's the demo in the desktop app, and wherever the full demo library (`scripts/build-demo.py`) isn't built.
+
+## Security audits
+
+Newest first. Each audit has two sides: a red team that attacks the app as it stands, and a blue team that fixes what it found. Every fix comes with a test that fails without it. Older audits are folded away; click one to open it.
+
+<!-- Newest first. A new audit goes above this one as <details open>; take "open" off the one below it, so only the newest is expanded. -->
+<details open>
+<summary><strong>6 December 2026: red/blue audit of v0.1.1</strong> (32 findings: 30 fixed in v0.1.2, 1 accepted, 1 open)</summary>
+
+Four attackers, each told to be ruthless, went after one area each:
+- **malicious archives:** CBZ, CBR, CB7 and collections;
+- **malicious PDFs and images;**
+- **the data layer and the UI:** backups, settings, the demo manifest;
+- **the desktop app's bridge to the disk.**
+
+They ran every attack against the real code, in Chromium or under the unit tests, unless it says *reasoned*. Fixed in v0.1.2.
+
+**Malicious comics**
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| A1 | A 626 KB CB7 crashed the tab. A page of 4 GiB + 1 bytes reads as 1 byte, because JavaScript sees only 32 bits of libarchive's size. The page was then read one byte at a time into hundreds of millions of arrays. | Critical | Reads use a fixed 8 MB chunk; the declared size is only a ceiling. |
+| A2, D4 | A 2.5 KB comic froze the app for 31 s. Its ComicInfo.xml has thousands of unclosed tags, and the tag regex took quadratic time. A 300 KB comic would take days. | High | One linear pass per field. ComicInfo.xml over 1 MB isn't read; fields over 16 KB are dropped. Very long file names are cut before parsing. |
+| A3 | One comic could show another's pages. The RAR/7z page cache was keyed on name, size and date only. | High | The cache key includes the comic's content fingerprint. |
+| A4 | A 306 KB comic wrote 1.4 GB to browser storage, past the cache limit. When storage filled up, the catalog broke. | High | A comic may unpack to 2 GB at most, and the scan stops past that. |
+| A5 | Comics inside a collection unpacked up to 4 GB each, even when they weren't comics. Nothing ever removed them, and Settings didn't count them. | High | An item must start like a comic before it is unpacked, with a 1 GB cap. Half-written files are deleted. Only the last 3 are kept, and Settings counts them. |
+| A6 | A 540 KB CB7 listing 2 million "pages" kept the worker busy for minutes. | Medium | At most 20,000 files per archive and 5,000 pages per comic. |
+| A7 | A huge non-page file in a solid 7z kept the shared worker busy for minutes. | Medium | A file gets 2 minutes in a scan (5 to open); then the worker is restarted and the file is listed as failed. |
+| A8 | `&#x110000;` in ComicInfo.xml made the comic fail to scan. | Low | Bad character references become U+FFFD. |
+| A9 | A worker that died left every request, and the scan, waiting for ever. | Medium | The worker is restarted, and everything it was doing fails with a message. |
+| A10 | The fingerprint ignores the middle of a file, so a crafted file can share another's progress. | Low | Accepted: the fingerprint is a deliberate trade-off for speed. |
+| P1 | A 300-byte PDF crashed the tab in under 20 s. A page tree that loops through inline nodes, or an xref section pointing at itself, never ended. | Critical | The page tree is bounded by depth, size and node identity. Every xref section is read once, and xref rows of no bytes are refused. |
+| P2 | One 66 KB PDF made the planner decode 2.5 GB or run for hours, and per-page colour profiles held 4 GB. | High | One decode budget for the whole document (256 MB), and at most 16 MB of content per page; pages past either limit are drawn by pdf.js instead. |
+| P3 | A PDF whose object stream needs itself to be read made "Opening…" wait for ever. | Medium | Caught at once. Opening any comic is time-limited, and then the worker is restarted. |
+| P4 | 87 KB of PDF declared a million pages. | Medium | At most 5,000 pages, counted while the page tree is read. |
+| P5 | pdf.js had no size limits: a page 1 pt wide asked for a canvas no browser can make, and 4 million drawing operations never finished. | Low | The canvas is capped at 16.7 million pixels and images at 100 million pixels. A page that takes over 30 s is cancelled. |
+| P6 | The website sends no Content Security Policy (the desktop app has a strict one). | Low | **Open:** to be set as headers on the server when the site goes live. No way to run script was found. |
+
+**Backups, settings and the demo**
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| D1, D7 | A restored backup replaced the database before it was checked. A backup from a "newer" PulpFrame, or one whose migration fails, wiped your data and left the app unable to open. The message said it "couldn't be restored". | High | The backup is checked and brought up to date as a copy in memory first. Your data is replaced only if all of that works, and the old data is put back if the swap fails. The message now says nothing was changed. |
+| D2 | Triggers planted in a backup ran on every write. They wiped progress and stamped phishing text on new comics, and they spread to every later backup. | High | A backup's tables, indexes and triggers must be exactly the ones PulpFrame makes at its version (web and desktop). |
+| D3 | A view in place of a table hung the app at "starting"; an empty catalog was accepted. | Medium | Refused by the same schema check. A catalog that can't be read shows an error instead of hanging. |
+| D5 | Paths in the demo manifest could use `..` to fetch other files on the same server. | Low | The manifest is checked field by field: plain paths only, numbers that are numbers, at most 100,000 comics. |
+| D6 | Settings read from a backup weren't checked. A cache limit of `1e400` meant the cache was never trimmed. | Low | Each setting must be one of its allowed values, or it falls back to the default. |
+
+**Desktop app**
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| T1, T2 | Script in the page could `ATTACH` any file as a database, to read other databases or write a file anywhere (which can lead to running code). | Critical | ATTACH is off (limit 0), and an authorizer lets the page's SQL only read and write rows. There is no schema change, PRAGMA, ATTACH, VACUUM or load_extension. |
+| T3 | `VACUUM INTO` could write a copy of the database anywhere. | High | Blocked by the same authorizer. |
+| T10 | Triggers survived a desktop restore. | Medium | The exact-schema check and the in-memory migration (D1, D2). |
+| T4 | A folder swapped for a link between the check and the read could serve a file from outside the library. | High | After opening, the file must still be the one that was checked (same path, device and inode). |
+| T5 | Walking a library followed links out of it and reported the size and date of what they pointed to. | Medium | A link is listed only if it leads to a file inside the library. |
+| T7 | A pipe or device in a library made a read hang for ever. | Medium | Only regular files are opened, without blocking. |
+| T8 | A request with no Range header read a whole file into memory, however big. | Medium | One response carries 1 GB at most. |
+| T9 | The Range parser accepted `+5` and spaces. | Low | Digits only. |
+| — | The self-test's save path used the file name it was sent as a path. | Low | Only the name's last part is used. |
+
+The hostile PDFs are kept as tests in `fixtures/hostile/`.
+
+**What held up:** SQL injection (every value is a parameter), XSS (no `v-html` or `innerHTML` anywhere; names and ComicInfo are escaped), path traversal in the file protocol, and image bombs (browsers refuse or shrink them). PDFs make no network requests: links, JavaScript and forms are never run. Also: ZIP size lies (zip.js refuses them), oversized pages, entry names reaching the disk, the service worker's cache, CI injection, and pinned actions.
+
+**By design:** a library folder that is itself a link is followed, since you picked it.
+
+**Not covered:** RAR-specific crafting (no `rar` tool), Windows device names on a real Windows machine, and how the reader handles thousands of pages (now capped).
+
+</details>
 
 ## Branding
 

@@ -22,8 +22,8 @@ export const MAX_PAGE_BYTES = 256 << 20
 export interface MemoryEntry {
   path: string
   size: number
-  /** Read this entry's bytes. Only valid until the generator moves on. */
-  read(): Uint8Array
+  /** Read this entry's bytes (at most `limit`). Only valid until the generator moves on. */
+  read(limit?: number): Uint8Array
 }
 
 export class MemoryArchive {
@@ -56,10 +56,10 @@ export class MemoryArchive {
         yield {
           path: lib.entry_pathname(e),
           size,
-          read: () => {
+          read: (limit = MAX_PAGE_BYTES) => {
             if (done) throw new Error('Entry already read')
             done = true
-            return readData(lib, a, size)
+            return readData(lib, a, size, limit)
           },
         }
       }
@@ -78,12 +78,13 @@ export class MemoryArchive {
   }
 }
 
-function readData(lib: LibarchiveWasm, a: number, size: number): Uint8Array {
+function readData(lib: LibarchiveWasm, a: number, size: number, limit: number): Uint8Array {
   const m = lib.module
-  // Never trust the declared size: it can be wrong or hostile. Read in bounded
-  // chunks and stop once a page is bigger than any real page could be.
-  if (size > MAX_PAGE_BYTES) throw new Error(`A page claims to be ${Math.round(size / 1048576)} MB; the limit is ${MAX_PAGE_BYTES / 1048576} MB`)
-  const chunk = Math.min(size > 0 ? size : READ_CHUNK, READ_CHUNK)
+  // Never trust the declared size: it can be wrong or hostile, and JavaScript only
+  // sees its low 32 bits (4 GiB + 1 reads as 1). Read in fixed chunks, never sized
+  // from it (red/blue audit, A1), and stop once an entry is bigger than any real page.
+  if (size > limit) throw new Error(`A file in the archive claims to be ${Math.round(size / 1048576)} MB; the limit is ${Math.round(limit / 1048576)} MB`)
+  const chunk = READ_CHUNK
   const buf = m._malloc(chunk)
   if (!buf) throw new Error('Out of memory while reading a page')
   try {
@@ -93,7 +94,7 @@ function readData(lib: LibarchiveWasm, a: number, size: number): Uint8Array {
       const n = lib.read_data(a, buf, chunk)
       if (n <= 0) break
       total += n
-      if (total > MAX_PAGE_BYTES) throw new Error(`A page is over ${MAX_PAGE_BYTES / 1048576} MB uncompressed; the archive may be damaged or malicious`)
+      if (total > limit) throw new Error(`A file in the archive is over ${Math.round(limit / 1048576)} MB uncompressed; the archive may be damaged or malicious`)
       parts.push(m.HEAPU8.slice(buf, buf + n))
     }
     if (parts.length === 1) return parts[0]!

@@ -122,4 +122,9 @@ export class NativeSource implements LibrarySource {
   async remove(ref: LibraryRef): Promise<void> {
     await this.api.invoke('library_remove', { id: ref.id })
   }
+
+  /** The app asks the reader itself, in a system dialog, before it deletes anything. */
+  async deleteFile(ref: LibraryRef, relPath: string): Promise<boolean> {
+    return this.api.invoke<boolean>('file_delete', { id: ref.id, rel: relPath })
+  }
 }

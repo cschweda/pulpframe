@@ -104,11 +104,14 @@ export async function scanLibrary(deps: ScanDeps, library: ScanLibrary): Promise
   await store.exec(`INSERT INTO library (id, name, kind, added_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name`, [library.id, library.name, library.kind, now()])
   const rows = await store.query<Row>(`SELECT id, rel_path, size, mtime, fingerprint, pages_key FROM issue WHERE library_id = ?`, [library.id])
   const byPath = new Map(rows.map(r => [r.rel_path, r]))
+  // Comics the reader removed from PulpFrame (the cover menu): left out, as if not there.
+  const hidden = new Set((await store.query<{ rel_path: string }>(`SELECT rel_path FROM hidden_comic WHERE library_id = ?`, [library.id])).map(h => h.rel_path))
 
   // 1. Walk. Same path, size and time: unchanged, nothing read.
   const seen: { entry: ScanEntry, row?: Row }[] = []
   const changed: ScanEntry[] = []
   for await (const entry of deps.entries) {
+    if (hidden.has(entry.relPath)) continue
     const row = byPath.get(entry.relPath)
     seen.push({ entry, row })
     if (!(row?.fingerprint && row.size === entry.size && row.mtime === entry.mtime)) changed.push(entry)

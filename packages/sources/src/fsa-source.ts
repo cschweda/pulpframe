@@ -134,6 +134,20 @@ export class FsaSource implements LibrarySource {
     return files
   }
 
+  /** Asks the browser for permission to change the folder (from the click that confirmed it), then deletes the file. */
+  async deleteFile(ref: LibraryRef, relPath: string): Promise<boolean> {
+    const root = await this.handle(ref)
+    if (await root.queryPermission({ mode: 'readwrite' }) !== 'granted'
+      && await root.requestPermission({ mode: 'readwrite' }) !== 'granted') return false
+    const parts = relPath.split('/')
+    const fileName = parts.pop()!
+    let dir = root
+    for (const part of parts) dir = await dir.getDirectoryHandle(part)
+    await dir.getFileHandle(fileName) // a file, not a folder of the same name
+    await dir.removeEntry(fileName)
+    return true
+  }
+
   async rename(ref: LibraryRef, name: string): Promise<LibraryRef> {
     const stored = await handleStore.get<StoredLibrary>(PREFIX + ref.id)
     if (!stored) throw new Error(`Library "${ref.name}" is not stored in this browser`)

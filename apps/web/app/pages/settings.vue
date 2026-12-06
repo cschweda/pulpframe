@@ -115,7 +115,7 @@ async function restore() {
       ? 'Backup restored. Your reading progress is back for every comic in your libraries here.'
       : 'Backup restored. Libraries whose folders this browser hasn’t been given yet ask to reconnect.')
   } catch (e) {
-    say(`That file couldn’t be restored: ${(e as Error).message}`)
+    say(`That file couldn’t be restored, and nothing was changed: ${(e as Error).message}.`)
   } finally {
     busy.value = false
   }

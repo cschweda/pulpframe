@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { issueMetadata, parseComicInfo, parseFileName } from './metadata'
+import { MAX_COMICINFO, issueMetadata, parseComicInfo, parseFileName } from './metadata'
 
 describe('parseFileName', () => {
   const cases: [string, string | undefined, Partial<ReturnType<typeof parseFileName>>][] = [
@@ -61,5 +61,30 @@ describe('issueMetadata', () => {
   it('ComicInfo wins field by field over the file name', () => {
     const m = issueMetadata('Conan 004 (1971).cbz', 'Conan 004 (1971).cbz', '<ComicInfo><Series>Conan the Barbarian</Series><Title>Tower of the Elephant</Title></ComicInfo>')
     expect(m).toMatchObject({ series: 'Conan the Barbarian', number: '4', year: 1971, title: 'Tower of the Elephant' })
+  })
+})
+
+describe('hostile ComicInfo.xml (red/blue audit D4, A2, A8)', () => {
+  it('parses a megabyte of unclosed tags quickly', () => {
+    const xml = '<ComicInfo>' + '<Series>'.repeat(120_000)
+    expect(xml.length).toBeLessThanOrEqual(MAX_COMICINFO)
+    const t0 = performance.now()
+    expect(parseComicInfo(xml)).toEqual({})
+    issueMetadata('a.cbz', 'a.cbz', xml)
+    expect(performance.now() - t0).toBeLessThan(500)
+  })
+
+  it('ignores a ComicInfo.xml over the limit', () => {
+    expect(parseComicInfo(`<ComicInfo><Series>Big</Series>${' '.repeat(MAX_COMICINFO)}</ComicInfo>`)).toEqual({})
+  })
+
+  it('turns a character reference that isn’t a character into U+FFFD', () => {
+    expect(parseComicInfo('<ComicInfo><Series>A&#x110000;B&#xD800;C&#65;</Series></ComicInfo>').series).toBe('A�B�CA')
+  })
+
+  it('cuts a very long file name before parsing it', () => {
+    const t0 = performance.now()
+    parseFileName(`${'a '.repeat(20_000)}001.cbz`)
+    expect(performance.now() - t0).toBeLessThan(200)
   })
 })

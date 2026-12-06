@@ -4,13 +4,14 @@
  * main thread. CBZ pages are read on demand (random access); RAR and 7z pages
  * are listed at once, then extracted in one background pass into the page cache.
  */
-import { type ComicFile, RangeFile, isRangeFile, reviveFile, toBlob } from '@pulpframe/core'
+import { type ComicFile, MAX_COMICINFO, RangeFile, isRangeFile, reviveFile, toBlob } from '@pulpframe/core'
 import { libarchiveWasm, type LibarchiveWasm } from 'libarchive-wasm'
 import wasmUrl from 'libarchive-wasm/dist/libarchive.wasm?url'
 import { findCollection, pagesInFolder, type CollectionItem } from './collection'
 import { MemoryArchive } from './memory-archive'
-import { MAX_NESTED_BYTES, clearUnpacked, unpacked } from './nested-store'
-import { PageCache, cacheKey, clearPageCache, evictPageCache, pageCacheEntries } from './page-cache'
+import { MAX_COMIC_BYTES, MAX_PAGES, listEntries } from './limits'
+import { MAX_NESTED_BYTES, clearUnpacked, unpacked, unpackedInfo } from './nested-store'
+import { PageCache, cacheKey, clearPageCache, hashKey, evictPageCache, pageCacheEntries } from './page-cache'
 import { JPEG_HEAD_BYTES, withIcc } from './jpeg-icc'
 import { planPdf } from './pdf-plan'
 import { findComicInfo, orderPages, pageType } from './pages'
@@ -52,7 +53,8 @@ let cacheLimit = 2 * 1024 ** 3
 
 async function cacheInfo(): Promise<CacheInfo> {
   const entries = await pageCacheEntries()
-  return { bytes: entries.reduce((n, e) => n + e.bytes, 0), comics: entries.length, limit: cacheLimit }
+  const nested = await unpackedInfo()
+  return { bytes: entries.reduce((n, e) => n + e.bytes, 0) + nested.bytes, comics: entries.length + nested.comics, limit: cacheLimit }
 }
 let lib: Promise<LibarchiveWasm> | null = null
 const getLib = () => (lib ??= libarchiveWasm({ locateFile: () => wasmUrl }))
@@ -129,9 +131,15 @@ async function open(file: ComicFile): Promise<Opened> {
 
   const libarchive = await getLib()
   const arc = new MemoryArchive(libarchive, new Uint8Array(await file.arrayBuffer()))
-  const all: Array<{ path: string, size: number }> = []
-  for (const e of arc.entries()) all.push({ path: e.path, size: e.size })
-  const pages = toPages(all)
+  let all: Array<{ path: string, size: number }>
+  let pages: PageRef[]
+  try {
+    all = listEntries(arc)
+    pages = toPages(all)
+  } catch (e) {
+    arc.close()
+    throw e
+  }
   if (!pages.length) { arc.close(); throw new Error('No pages (images) found in this archive') }
   const comic: LibComic = {
     kind: 'lib', pages, cache, extracted: new Set(), waiters: new Map(), error: null, cancelled: false,
@@ -168,7 +176,7 @@ async function openItem(id: string, path: string): Promise<Opened> {
   let blob = await col.zip.slice(path)
   let how: 'slice' | 'unpacked' | 'reused' = 'slice'
   if (!blob) {
-    const key = await cacheKey(new File([], `${col.key}\u0000${path}`, { lastModified: col.zip.mtime(path) }))
+    const key = await hashKey(`${col.key}\u0000${path}\u0000${col.zip.mtime(path)}`)
     const r = await unpacked(key, col.zip.size(path), w => col.zip.extract(path, w, MAX_NESTED_BYTES))
     blob = r.blob
     how = r.reused ? 'reused' : 'unpacked'
@@ -184,8 +192,11 @@ async function openItem(id: string, path: string): Promise<Opened> {
 }
 
 function toPages(list: Array<{ path: string, size: number }>): PageRef[] {
-  return orderPages(list).map((e, index) => ({ index, path: e.path, size: e.size, type: pageType(e.path)! }))
+  const pages = orderPages(list)
+  if (pages.length > MAX_PAGES) throw new Error(`This archive has ${pages.length} pages; the most PulpFrame opens is ${MAX_PAGES}`)
+  return pages.map((e, index) => ({ index, path: e.path, size: e.size, type: pageType(e.path)! }))
 }
+
 
 /** One pass in archive order; each page is cached and its waiters woken. */
 async function extractAll(id: string, comic: LibComic, arc: MemoryArchive) {
@@ -194,12 +205,16 @@ async function extractAll(id: string, comic: LibComic, arc: MemoryArchive) {
   const byPath = new Map(comic.pages.map(p => [p.path, p]))
   await comic.cache.begin()
   let lastYield = performance.now()
+  let total = 0
   try {
     for (const e of arc.entries()) {
       if (comic.cancelled) return
       const page = byPath.get(e.path)
       if (!page) continue
-      await comic.cache.put(page.index, e.read(), page.type)
+      const bytes = e.read()
+      total += bytes.length
+      if (total > MAX_COMIC_BYTES) throw new Error(`This comic unpacks to over ${MAX_COMIC_BYTES / 1024 ** 3} GB; the archive may be damaged or malicious`)
+      await comic.cache.put(page.index, bytes, page.type)
       comic.extracted.add(page.index)
       for (const w of comic.waiters.get(page.index) ?? []) w.resolve()
       comic.waiters.delete(page.index)
@@ -289,14 +304,16 @@ async function thumbnail(page: Blob, width: number): Promise<Blob | null> {
 /** For a library scan: page names, ComicInfo.xml and a cover, with nothing opened for reading or cached. */
 async function inspect(input: ComicFile | ComicFile[], thumbWidth: number): Promise<InspectResult> {
   const t0 = performance.now()
-  const done = async (kind: InspectResult['kind'], pageNames: string[], comicInfo: string | null, first: Blob | null): Promise<InspectResult> =>
-    ({ kind, pageNames, comicInfo, cover: first ? await thumbnail(first, thumbWidth) : null, ms: performance.now() - t0 })
+  const done = async (kind: InspectResult['kind'], pageNames: string[], comicInfo: string | null, first: Blob | null): Promise<InspectResult> => {
+    if (pageNames.length > MAX_PAGES) throw new Error(`This comic has ${pageNames.length} pages; the most PulpFrame opens is ${MAX_PAGES}`)
+    return { kind, pageNames, comicInfo, cover: first ? await thumbnail(first, thumbWidth) : null, ms: performance.now() - t0 }
+  }
 
   if (Array.isArray(input)) {
     // A folder of page images.
     const pages = orderPages(input.map(f => ({ path: f.name, file: f })))
     const info = input.find(f => f.name.toLowerCase() === 'comicinfo.xml')
-    return done('images', pages.map(p => p.path), info ? await info.text() : null, pages[0] ? await toBlob(pages[0].file) : null)
+    return done('images', pages.map(p => p.path), info && info.size <= MAX_COMICINFO ? await info.text() : null, pages[0] ? await toBlob(pages[0].file) : null)
   }
   const file = input
   const kind = await sniffFile(file)
@@ -316,7 +333,9 @@ async function inspect(input: ComicFile | ComicFile[], thumbWidth: number): Prom
       const pages = orderPages(list)
       if (!pages.length) throw new Error('No pages (images) found in this archive')
       const infoPath = findComicInfo(list.map(e => e.path))
-      const comicInfo = infoPath ? await (await zip.read(infoPath, 'text/xml')).text() : null
+      // A ComicInfo.xml too big to be real is left out, not read (red/blue audit, D4 and A2).
+      const infoOk = infoPath && (list.find(e => e.path === infoPath)?.size ?? 0) <= MAX_COMICINFO
+      const comicInfo = infoOk ? await (await zip.read(infoPath, 'text/xml')).text() : null
       return await done('zip', pages.map(p => p.path), comicInfo, await zip.read(pages[0]!.path, pageType(pages[0]!.path)!))
     } finally {
       await zip.close()
@@ -325,8 +344,7 @@ async function inspect(input: ComicFile | ComicFile[], thumbWidth: number): Prom
   // RAR / 7z: list, then read just ComicInfo.xml and the first page.
   const arc = new MemoryArchive(await getLib(), new Uint8Array(await file.arrayBuffer()))
   try {
-    const all: Array<{ path: string, size: number }> = []
-    for (const e of arc.entries()) all.push({ path: e.path, size: e.size })
+    const all = listEntries(arc)
     const pages = orderPages(all)
     if (!pages.length) throw new Error('No pages (images) found in this archive')
     const infoPath = findComicInfo(all.map(e => e.path))
@@ -334,7 +352,9 @@ async function inspect(input: ComicFile | ComicFile[], thumbWidth: number): Prom
     let comicInfo: string | null = null
     let first: Blob | null = null
     for (const e of arc.entries()) {
-      if (e.path === infoPath) comicInfo = new TextDecoder().decode(e.read())
+      if (e.path === infoPath) {
+        try { comicInfo = new TextDecoder().decode(e.read(MAX_COMICINFO)) } catch { comicInfo = '' }
+      }
       else if (e.path === firstPath) first = new Blob([e.read() as Uint8Array<ArrayBuffer>], { type: pageType(firstPath)! })
       if (first && (comicInfo !== null || !infoPath)) break
     }
@@ -368,7 +388,8 @@ self.onmessage = async (ev: MessageEvent<Request & { reqId: number }>) => {
       case 'inspect': result = await inspect(req.file, req.thumbWidth); break
       case 'cacheInfo': result = await cacheInfo(); break
       case 'setCacheLimit':
-        cacheLimit = Math.max(0, req.bytes)
+        // A sane number of bytes, whatever was asked (red/blue audit, D6).
+        cacheLimit = Number.isFinite(req.bytes) ? Math.min(Math.max(0, req.bytes), 64 * 1024 ** 3) : 2 * 1024 ** 3
         await evictPageCache(cacheLimit, [...comics.values()].find(c => c.kind === 'lib')?.cache.key).catch(() => {})
         result = await cacheInfo()
         break

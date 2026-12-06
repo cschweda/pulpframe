@@ -94,12 +94,13 @@ function start(): Promise<void> {
       onAcquired: async () => {
         try {
           store = (await OpfsStore.open()).store
+          // Inside the try: a catalog that can't be read is an error to show, not a start that never ends (red/blue audit, D3).
+          await refreshLibraries()
         } catch (e) {
           db.value = 'error'
           dbError.value = (e as Error).message
           throw e
         }
-        await refreshLibraries()
         version.value++
       },
       onLost: async () => { await store?.close(); store = null },
@@ -209,6 +210,71 @@ async function removeLibrary(ref: LibraryRef) {
   announce(`${ref.name} removed from PulpFrame. Its files are untouched.`)
 }
 
+/** A comic in a cover grid: enough to name it and find its file. */
+export interface ComicRef { id: number, library_id: string, rel_path: string, fingerprint: string | null, name: string }
+
+/**
+ * Remove a comic from PulpFrame (the cover menu): it leaves the catalog, and
+ * rescans leave it out until its library's hidden comics are shown again. The
+ * file stays where it is; its progress stays under its fingerprint.
+ */
+async function hideComic(c: ComicRef) {
+  const s = need()
+  await s.transaction(async (tx) => {
+    await tx.exec(`INSERT OR IGNORE INTO hidden_comic (library_id, rel_path, hidden_at) VALUES (?, ?, ?)`, [c.library_id, c.rel_path, new Date().toISOString()])
+    await tx.exec(`DELETE FROM issue WHERE id = ?`, [c.id])
+  })
+  await refreshLibraries()
+  version.value++
+  announce(`${c.name} removed from PulpFrame. The file is untouched.`)
+}
+
+/** How many comics in a library were removed from PulpFrame. */
+async function hiddenCount(libraryId: string): Promise<number> {
+  const r = await need().query<{ n: number }>(`SELECT count(*) AS n FROM hidden_comic WHERE library_id = ?`, [libraryId])
+  return r[0]?.n ?? 0
+}
+
+/** Bring a library's removed comics back: forget the list, and rescan. */
+async function showHidden(ref: LibraryRef) {
+  await need().exec(`DELETE FROM hidden_comic WHERE library_id = ?`, [ref.id])
+  version.value++
+  void scan(ref)
+}
+
+/** Whether a comic's file can be deleted here: folders this app can write to, and a file (not a folder of images). */
+function canDeleteFile(c: { library_id: string, format: string }): boolean {
+  const ref = libraries.value.find(l => l.ref.id === c.library_id)?.ref
+  return !!ref && c.format !== 'images' && !!sourceFor(ref).deleteFile && (ref.kind === 'fsa' || ref.kind === 'native')
+}
+
+/** Delete a comic's file from the disk, for good, then from the catalog. False when the reader (or the browser) said no. */
+async function deleteComicFile(c: ComicRef): Promise<boolean> {
+  const ref = libraries.value.find(l => l.ref.id === c.library_id)?.ref
+  const source = ref && sourceFor(ref)
+  if (!ref || !source?.deleteFile) throw new Error('This library can’t delete files')
+  if (!await source.deleteFile(ref, c.rel_path)) return false
+  await need().exec(`DELETE FROM issue WHERE id = ?`, [c.id])
+  await refreshLibraries()
+  version.value++
+  announce(`${c.name} deleted.`)
+  return true
+}
+
+/** Mark a comic read or unread (by its fingerprint, like all progress). */
+async function setRead(c: ComicRef, read: boolean) {
+  if (!c.fingerprint) return
+  const s = need()
+  if (read) {
+    await s.exec(`INSERT INTO progress (fingerprint, page_index, panel_index, mode, finished, updated_at) VALUES (?, 0, NULL, 'page', 1, ?)
+      ON CONFLICT (fingerprint) DO UPDATE SET finished = 1, updated_at = excluded.updated_at`, [c.fingerprint, new Date().toISOString()])
+  } else {
+    await s.exec(`DELETE FROM progress WHERE fingerprint = ?`, [c.fingerprint])
+  }
+  version.value++
+  announce(`${c.name} marked as ${read ? 'read' : 'unread'}.`)
+}
+
 /** One click for every library that needs permission again (design.md §6). In the desktop app: look for missing folders again. */
 async function reconnect() {
   const kind = native ? 'native' : 'fsa'
@@ -266,7 +332,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    folderMode, folderPaths: readonly(folderPaths), start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
+    folderMode, folderPaths: readonly(folderPaths), start, scan, hideComic, hiddenCount, showHidden, canDeleteFile, deleteComicFile, setRead, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
     store: () => store,
     sourceFor,
     reader: getReader,

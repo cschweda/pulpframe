@@ -9,6 +9,7 @@
  * updates and FlateDecode (with PNG predictors). Anything it doesn't
  * understand makes a page fall back to rendering with pdf.js, never an error.
  */
+import { MAX_PAGES } from './limits'
 import type { RangeFile } from '@pulpframe/core'
 
 type PdfValue = number | boolean | null | string | PdfName | PdfRef | PdfValue[] | PdfDict
@@ -42,6 +43,13 @@ export interface PdfPlan {
 const MAX_OBJECT_BYTES = 4 << 20
 const MAX_DECODED_BYTES = 64 << 20
 const MAX_ICC_BYTES = 4 << 20
+/** All the streams one document may decode while it's planned (red/blue audit, P2). */
+const MAX_DOC_DECODED_BYTES = 256 << 20
+/** One page's content streams, together. */
+const MAX_CONTENT_BYTES = 16 << 20
+/** How deep a page tree may go, and how many of its nodes are visited (red/blue audit, P1, P4). */
+const MAX_TREE_DEPTH = 64
+const MAX_TREE_NODES = MAX_PAGES * 4
 /** Stop caching profiles past this; real PDFs share one or two small ones. */
 const MAX_ICC_CACHE_BYTES = 16 << 20
 
@@ -262,6 +270,11 @@ class PdfDoc {
   iccProfiles = new Map<number, Promise<Uint8Array>>()
   iccCachedBytes = 0
   trailer: PdfDict = new Map()
+  private xrefSeen = new Set<number>()
+  /** Object streams being read now: one whose own /Length is inside it would wait on itself for ever (red/blue audit, P3). */
+  private loadingObjStms = new Set<number>()
+  /** Bytes decoded so far, across the whole document. */
+  decodedBytes = 0
 
   constructor(readonly src: Source) {}
 
@@ -272,7 +285,7 @@ class PdfDoc {
     const at = text.lastIndexOf('startxref')
     if (at < 0) throw new Error('No startxref')
     let offset: number | null = Number(/startxref\s+(\d+)/.exec(text.slice(at))?.[1])
-    const seen = new Set<number>()
+    const seen = this.xrefSeen
     // Newest section first; an object's first entry wins (incremental updates).
     while (offset !== null && !seen.has(offset)) {
       seen.add(offset)
@@ -311,7 +324,11 @@ class PdfDoc {
           if (!trailer) throw new Error('Bad trailer')
           this.mergeTrailer(trailer)
           const stm = num(trailer.get('XRefStm'))
-          if (stm !== null) await this.readXrefSection(stm) // hybrid files
+          // Hybrid files. Through the same loop check, or a section pointing at itself never ends (red/blue audit, P1).
+          if (stm !== null && !this.xrefSeen.has(stm)) {
+            this.xrefSeen.add(stm)
+            await this.readXrefSection(stm)
+          }
           return num(trailer.get('Prev'))
         } catch (e) {
           if (len >= this.src.size || len > (64 << 20)) throw e
@@ -329,6 +346,8 @@ class PdfDoc {
     const size = num(dict.get('Size')) ?? 0
     const index = (dict.get('Index') as PdfValue[] | undefined)?.map(v => num(v) ?? 0) ?? [0, size]
     const rowLen = w.reduce((a, b) => a + b, 0)
+    // A row of no bytes never runs past the data, so its loop would never end (red/blue audit, P1).
+    if (w.length !== 3 || rowLen < 1 || w.some(x => x < 0 || x > 8)) throw new Error('Bad xref stream widths')
     const field = (row: number, f: number) => {
       let off = row * rowLen
       for (let i = 0; i < f; i++) off += w[i]!
@@ -385,6 +404,7 @@ class PdfDoc {
     const e = this.xref.get(ref.num)
     if (!e || (e.type === 1 && e.offset < 0)) return null
     if (e.type === 1) return this.readObjectAt(e.offset)
+    if (this.loadingObjStms.has(e.stream)) throw new Error('An object stream refers to itself')
     const stm = await this.objStm(e.stream)
     const off = stm.offsets.get(ref.num)
     if (off === undefined) return null
@@ -402,6 +422,7 @@ class PdfDoc {
   private objStm(n: number) {
     let p = this.objStms.get(n)
     if (!p) {
+      this.loadingObjStms.add(n)
       p = (async () => {
         const obj = await this.get(new PdfRef(n, 0))
         if (!obj || typeof obj !== 'object' || !('dataOffset' in obj)) throw new Error('Bad object stream')
@@ -416,6 +437,7 @@ class PdfDoc {
         }
         return { data, offsets }
       })()
+      p.then(() => this.loadingObjStms.delete(n), () => this.loadingObjStms.delete(n))
       this.objStms.set(n, p)
     }
     return p
@@ -442,6 +464,8 @@ class PdfDoc {
     } else if (filters.length) {
       throw new Error(`Filter ${filters[0]} not supported`)
     }
+    this.decodedBytes += data.length
+    if (this.decodedBytes > MAX_DOC_DECODED_BYTES) throw new Error('This PDF decodes to too much data')
     return data
   }
 }
@@ -460,14 +484,20 @@ async function collectPages(doc: PdfDoc): Promise<PageNode[]> {
   const catalog = await doc.dict(doc.trailer.get('Root'))
   const out: PageNode[] = []
   const seen = new Set<string>()
-  const walk = async (ref: PdfValue | undefined, inherited: Omit<PageNode, 'dict'>) => {
+  const seenNodes = new Set<PdfDict>()
+  let visited = 0
+  const walk = async (ref: PdfValue | undefined, inherited: Omit<PageNode, 'dict'>, depth = 0) => {
     if (ref instanceof PdfRef) {
       const key = `${ref.num} ${ref.gen}`
       if (seen.has(key)) return // cycles in broken files
       seen.add(key)
     }
+    // Inline nodes aren't references: bound the walk by depth and size, and by node too (red/blue audit, P1, P4).
+    if (depth > MAX_TREE_DEPTH) throw new Error('This PDF’s page tree is too deep')
+    if (++visited > MAX_TREE_NODES) throw new Error('This PDF’s page tree is too big')
     const node = await doc.dict(ref)
-    if (!node) return
+    if (!node || seenNodes.has(node)) return
+    seenNodes.add(node)
     const inh = {
       resources: node.get('Resources') ?? inherited.resources,
       mediaBox: node.get('MediaBox') ?? inherited.mediaBox,
@@ -475,9 +505,10 @@ async function collectPages(doc: PdfDoc): Promise<PageNode[]> {
     }
     const kids = await doc.get(node.get('Kids'))
     if (name(node.get('Type')) === 'Pages' || Array.isArray(kids)) {
-      for (const k of (Array.isArray(kids) ? kids : [])) await walk(k, inh)
+      for (const k of (Array.isArray(kids) ? kids : [])) await walk(k, inh, depth + 1)
     } else {
       out.push({ dict: node, ...inh })
+      if (out.length > MAX_PAGES) throw new Error(`This PDF has over ${MAX_PAGES} pages; the most PulpFrame opens is ${MAX_PAGES}`)
     }
   }
   await walk(catalog?.get('Pages'), { resources: undefined, mediaBox: undefined, rotate: 0 })
@@ -538,10 +569,16 @@ async function planPage(doc: PdfDoc, page: PageNode, index: number): Promise<Pdf
     const contents = await doc.get(page.dict.get('Contents'))
     const refs = Array.isArray(contents) ? contents : [page.dict.get('Contents')]
     const parts: Uint8Array[] = []
+    let contentBytes = 0
+    if (refs.length > 64) return render('too many content streams')
     for (const r of refs) {
       const s = await doc.get(r as PdfValue)
       if (!s || typeof s !== 'object' || !('dataOffset' in s)) return render('no content stream')
-      parts.push(await doc.streamData(s))
+      const part = await doc.streamData(s, MAX_CONTENT_BYTES)
+      contentBytes += part.length
+      // A page of one image has a few bytes of content; pdf.js draws anything bigger.
+      if (contentBytes > MAX_CONTENT_BYTES) return render('content too large')
+      parts.push(part)
     }
     const content = new Uint8Array(parts.reduce((n, p) => n + p.length + 1, 0))
     let o = 0

@@ -19,7 +19,7 @@ describe('schema migrations', () => {
     expect(migrate(db)).toEqual(MIGRATIONS.map(m => m.version))
     expect(db.selectValue('PRAGMA user_version')).toBe(MIGRATIONS.at(-1)!.version)
     const tables = db.selectValues(`SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name`)
-    expect(tables).toEqual(['fingerprint_alias', 'issue', 'library', 'panel_map', 'progress', 'settings'])
+    expect(tables).toEqual(['fingerprint_alias', 'hidden_comic', 'issue', 'library', 'panel_map', 'progress', 'settings'])
     expect(migrate(db)).toEqual([]) // already up to date
   })
 

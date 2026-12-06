@@ -13,6 +13,10 @@ async function load() {
 }
 watch([cat.version, id], load, { immediate: true })
 
+// Comics removed from PulpFrame with the cover menu: counted, and brought back on request.
+const hidden = ref(0)
+watch([cat.version, id, () => cat.db.value], async () => { hidden.value = cat.store() ? await cat.hiddenCount(id.value) : 0 }, { immediate: true })
+
 const scanningThis = computed(() => cat.scanning.value?.libraryId === id.value)
 const lastScan = computed(() => cat.lastScan.value?.libraryId === id.value ? cat.lastScan.value.result : null)
 
@@ -63,6 +67,15 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
       <h1 class="sr-only">{{ lib.ref.name }}</h1>
       <p class="mb-3 text-sm text-muted" data-testid="library-summary">
         {{ issues.length }} comics · last scanned {{ lastScanned }}
+        <template v-if="hidden">
+          · {{ hidden }} removed from PulpFrame
+          <UButton
+            variant="link" size="sm" class="p-0 align-baseline" :disabled="!!cat.scanning.value || lib.access !== 'granted'"
+            data-testid="show-hidden" @click="cat.showHidden(lib.ref)"
+          >
+            Show {{ hidden === 1 ? 'it' : 'them' }} again
+          </UButton>
+        </template>
       </p>
       <UAlert
         v-if="lastScan?.failed.length" class="mb-4" color="warning" variant="subtle" icon="i-lucide-triangle-alert"

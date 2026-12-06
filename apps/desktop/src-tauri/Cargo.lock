@@ -2648,9 +2648,10 @@ dependencies = [
 
 [[package]]
 name = "pulpframe"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
+ "libc",
  "percent-encoding",
  "rusqlite",
  "serde",

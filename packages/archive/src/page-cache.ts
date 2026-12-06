@@ -1,12 +1,14 @@
 /// <reference lib="webworker" />
 /**
  * Extract-once cache for RAR and 7z pages in OPFS (design.md §8). Each comic
- * gets a folder named by a hash of name, size and modified time; pages are
+ * gets a folder named by a hash of its fingerprint, name, size and modified time; pages are
  * written with sync access handles (worker only) and read back as disk-backed
  * Files, so a cached page costs no memory until it's shown.
  *
  * Falls back to memory when OPFS isn't available or is full.
  */
+
+import { type ComicFile, fingerprint } from '@pulpframe/core'
 
 const ROOT = 'page-cache'
 
@@ -16,10 +18,19 @@ export interface CacheManifest {
   complete: boolean
 }
 
-export async function cacheKey(file: { name: string, size: number, lastModified: number }): Promise<string> {
-  const id = new TextEncoder().encode(`${file.name}\u0000${file.size}\u0000${file.lastModified}`)
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', id))
+/** A cache folder's name: a hash of `text`. */
+export async function hashKey(text: string): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
   return [...hash.slice(0, 16)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * A comic's cache folder: its content fingerprint (size, first and last 64 KB) as
+ * well as its name and time. Name, size and time alone let one file take
+ * another's place, so that a comic showed someone else's pages (red/blue audit, A3).
+ */
+export async function cacheKey(file: ComicFile): Promise<string> {
+  return hashKey(`${await fingerprint(file)}\u0000${file.name}\u0000${file.size}\u0000${file.lastModified}`)
 }
 
 async function root(): Promise<FileSystemDirectoryHandle> {

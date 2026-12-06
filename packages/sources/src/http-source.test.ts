@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HttpSource, type HttpManifest } from './http-source'
+import { HttpSource, type HttpManifest, checkManifest } from './http-source'
 
 const manifest: HttpManifest = {
   name: 'PulpFrame demo',
@@ -65,5 +65,32 @@ describe('HttpSource', () => {
     const { kv } = setup()
     const source = new HttpSource('https://nowhere.test/', kv, async () => new Response('', { status: 404 }))
     await expect(source.pickLibrary()).rejects.toThrow(/No library at https:\/\/nowhere.test\/ \(404\)/)
+  })
+})
+
+describe('checkManifest (red/blue audit D5)', () => {
+  it('drops paths that leave the library, and entries of the wrong type', () => {
+    const m = checkManifest({
+      name: 1,
+      comics: [
+        { path: 'ok/Good 001.cbz', size: 10, mtime: 1 },
+        { path: '../../../api/secret.cbz', size: 1, mtime: 1 },
+        { path: 'a/../../../../etc.cbz', size: 1, mtime: 1 },
+        { path: '//evil.example/a.cbz', size: 1, mtime: 1 },
+        { path: 'a\\..\\b.cbz', size: 1, mtime: 1 },
+        { path: 5, size: 1, mtime: 1 },
+        { path: 'x.cbz', size: '1', mtime: 1 },
+        { path: 'y.cbz', size: 1, mtime: Number.NaN },
+        null,
+      ],
+      credits: ['CC0', 7],
+    })
+    expect(m.name).toBe('Library')
+    expect(m.comics.map(c => c.path)).toEqual(['ok/Good 001.cbz'])
+    expect(m.credits).toEqual(['CC0'])
+  })
+
+  it('refuses a manifest with no comics list', () => {
+    expect(() => checkManifest({ comics: 'nope' })).toThrow(/no comics list/)
   })
 })

@@ -6,6 +6,7 @@
  * the tab that holds the Web Lock (tab-lock.ts).
  */
 import sqlite3InitModule, { type Database, type SAHPoolUtil, type Sqlite3Static } from '@sqlite.org/sqlite-wasm'
+import { prepareBackup } from './backup-check'
 import { migrate } from './migrations'
 
 declare const self: DedicatedWorkerGlobalScope
@@ -100,17 +101,27 @@ async function handle(req: DbRequest): Promise<unknown> {
       return bytes
     }
     case 'import': {
+      // Checked and brought up to date as a copy first: a refused backup changes nothing (backup-check.ts).
+      let clean: Uint8Array
+      try {
+        clean = prepareBackup(sqlite3!, req.bytes)
+      } catch (e) {
+        throw new Error(`it isn’t a backup PulpFrame can use: ${(e as Error).message}`)
+      }
+      const old = pool!.exportFile(DB_FILE)
       need().close()
       db = null
-      let error: Error | null = null
       try {
-        await pool!.importDb(DB_FILE, req.bytes)
+        await pool!.importDb(DB_FILE, clean)
+        return await open()
       } catch (e) {
-        error = e as Error
+        // Put the old database back.
+        ;(db as Database | null)?.close()
+        db = null
+        await pool!.importDb(DB_FILE, old)
+        await open()
+        throw new Error((e as Error).message)
       }
-      const info = await open() // the imported database, or the old one if the import was refused
-      if (error) throw new Error(`Not a PulpFrame backup: ${error.message}`)
-      return info
     }
     case 'close':
       db?.close()

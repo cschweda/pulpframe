@@ -57,6 +57,12 @@ export interface LibrarySource {
   openImages(ref: LibraryRef, relPath: string): Promise<ComicFile[]>
   rename(ref: LibraryRef, name: string): Promise<LibraryRef>
   remove(ref: LibraryRef): Promise<void>
+  /**
+   * Delete a comic's file from the disk, for good. Only where the app may write
+   * (Chrome and Edge, once allowed; the desktop app, which asks first). Resolves
+   * false when the reader says no. Absent: this source can't delete.
+   */
+  deleteFile?(ref: LibraryRef, relPath: string): Promise<boolean>
 }
 
 const ARCHIVE_FORMATS: Record<string, ComicFormat> = {

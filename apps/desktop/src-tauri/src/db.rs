@@ -10,6 +10,8 @@ use std::time::Instant;
 use base64::Engine;
 use rusqlite::types::{Value as Sql, ValueRef};
 use rusqlite::fallible_iterator::FallibleIterator;
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::limits::Limit;
 use rusqlite::{Batch, Connection, MAIN_DB};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -54,11 +56,14 @@ impl Db {
         if let Some(dir) = self.file.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        let conn = Connection::open(&self.file).map_err(|e| e.to_string())?;
+        let mut conn = Connection::open(&self.file).map_err(|e| e.to_string())?;
+        no_attach(&conn)?;
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")
             .map_err(|e| e.to_string())?;
         let migrated = migrate(&conn, &self.migrations.lock().unwrap())?;
         let schema_version = user_version(&conn)?;
+        // From here on the connection serves the web page: data only (red/blue audit, T1-T3).
+        lock_down(&mut conn)?;
         *self.conn.lock().unwrap() = Some(conn);
         Ok(OpenInfo {
             init_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -74,6 +79,36 @@ impl Db {
         let conn = guard.as_ref().ok_or("The database is not open")?;
         f(conn)
     }
+}
+
+/// No other database file can be opened through this connection: `ATTACH` and
+/// `VACUUM INTO` (which attaches) could read or write any file the app can.
+fn no_attach(conn: &Connection) -> Result<(), String> {
+    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// What the web page may do through `db_exec` and `db_query`: read and write the
+/// app's own tables, in transactions. No schema changes, no PRAGMA, no ATTACH,
+/// no loading extensions. Should script ever run in the page (a hostile comic),
+/// the database is all it can reach, never a file on disk.
+fn page_may(ctx: AuthContext<'_>) -> Authorization {
+    match ctx.action {
+        AuthAction::Select
+        | AuthAction::Read { .. }
+        | AuthAction::Insert { .. }
+        | AuthAction::Update { .. }
+        | AuthAction::Delete { .. }
+        | AuthAction::Transaction { .. }
+        | AuthAction::Savepoint { .. }
+        | AuthAction::Recursive => Authorization::Allow,
+        AuthAction::Function { function_name } if !function_name.eq_ignore_ascii_case("load_extension") => Authorization::Allow,
+        _ => Authorization::Deny,
+    }
+}
+
+fn lock_down(conn: &mut Connection) -> Result<(), String> {
+    conn.authorizer(Some(page_may)).map_err(|e| e.to_string())
 }
 
 fn user_version(conn: &Connection) -> Result<i64, String> {
@@ -193,7 +228,15 @@ fn query(conn: &Connection, sql: &str, params: &[Value]) -> Result<Vec<Map<Strin
 
 #[tauri::command]
 pub async fn db_open(db: State<'_, Db>, migrations: Vec<Migration>) -> Result<OpenInfo, String> {
-    *db.migrations.lock().unwrap() = migrations;
+    {
+        // The migrations are trusted SQL, so the page sends them once, when it starts.
+        // A later call can only repeat them (red/blue audit: no new SQL that way).
+        let mut current = db.migrations.lock().unwrap();
+        if !current.is_empty() && !same_migrations(&current, &migrations) {
+            return Err("The database is already open with other migrations".into());
+        }
+        *current = migrations;
+    }
     db.conn.lock().unwrap().take();
     db.open_conn()
 }
@@ -221,6 +264,10 @@ pub async fn db_query(db: State<'_, Db>, sql: String, params: Option<Vec<Value>>
     db.with(|c| query(c, &sql, params.as_deref().unwrap_or_default()))
 }
 
+fn same_migrations(a: &[Migration], b: &[Migration]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.version == y.version && x.sql == y.sql && x.foreign_keys_off == y.foreign_keys_off)
+}
+
 fn temp_file(db: &Db, what: &str) -> PathBuf {
     db.file.with_file_name(format!("pulpframe-{what}-{}.sqlite3", std::process::id()))
 }
@@ -236,9 +283,25 @@ pub async fn db_export(db: State<'_, Db>) -> Result<Response, String> {
     Ok(Response::new(bytes?))
 }
 
-/// Check a backup before it replaces anything: a readable SQLite file, intact, from this or an older PulpFrame.
-fn check_backup(file: &Path, latest: i64) -> Result<(), String> {
+/// One schema entry: type, name, table, SQL.
+type SchemaRow = (String, String, String, Option<String>);
+
+/// A database's schema: every table, index, view and trigger, with its SQL.
+fn schema(c: &Connection) -> Result<Vec<SchemaRow>, String> {
+    let mut s = c
+        .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type, name")
+        .map_err(|e| e.to_string())?;
+    let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Check a backup before it replaces anything: a readable SQLite file, intact,
+/// from this or an older PulpFrame, whose schema is exactly what PulpFrame's own
+/// migrations make at its version: no extra triggers, views or tables (red/blue audit, T10).
+fn check_backup(file: &Path, migrations: &[Migration]) -> Result<(), String> {
+    let latest = migrations.last().map(|m| m.version).unwrap_or(0);
     let c = Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    no_attach(&c)?;
     let ok: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if ok != "ok" {
         return Err(format!("the file is damaged ({ok})"));
@@ -253,6 +316,28 @@ fn check_backup(file: &Path, latest: i64) -> Result<(), String> {
     if v > latest {
         return Err(format!("it's from a newer PulpFrame (schema {v})"));
     }
+    if v < 1 {
+        return Err("it has no PulpFrame catalog".into());
+    }
+    let expected = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    let upto: Vec<Migration> = migrations.iter().filter(|m| m.version <= v).cloned().collect();
+    migrate(&expected, &upto)?;
+    if schema(&c)? != schema(&expected)? {
+        return Err("its tables aren't the ones PulpFrame makes".into());
+    }
+    // Bring a copy up to date, in memory: a backup whose migration would fail is
+    // refused now, not after it has replaced the database (red/blue audit, D1).
+    let mut copy = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    no_attach(&copy)?;
+    copy.restore(MAIN_DB, file, None::<fn(rusqlite::backup::Progress)>).map_err(|e| e.to_string())?;
+    copy.execute_batch("PRAGMA foreign_keys = ON").map_err(|e| e.to_string())?;
+    migrate(&copy, migrations).map_err(|e| format!("it can't be brought up to date ({e})"))?;
+    let dangling: i64 = copy
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if dangling > 0 {
+        return Err("its records don't fit together".into());
+    }
     Ok(())
 }
 
@@ -262,8 +347,8 @@ pub async fn db_import(db: State<'_, Db>, request: Request<'_>) -> Result<OpenIn
     let InvokeBody::Raw(bytes) = request.body() else { return Err("Send the backup as bytes".into()) };
     let tmp = temp_file(&db, "import");
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    let latest = db.migrations.lock().unwrap().last().map(|m| m.version).unwrap_or(0);
-    let checked = check_backup(&tmp, latest);
+    let migrations = db.migrations.lock().unwrap().clone();
+    let checked = check_backup(&tmp, &migrations);
     let restored = checked.and_then(|_| {
         let mut guard = db.conn.lock().unwrap();
         let c = guard.as_mut().ok_or("The database is not open")?;
@@ -273,7 +358,7 @@ pub async fn db_import(db: State<'_, Db>, request: Request<'_>) -> Result<OpenIn
     // Reopen either way: the imported database brought up to date, or the old one if it was refused.
     db.conn.lock().unwrap().take();
     let info = db.open_conn()?;
-    restored.map_err(|e| format!("Not a PulpFrame backup: {e}"))?;
+    restored.map_err(|e| format!("it isn’t a backup PulpFrame can use: {e}"))?;
     Ok(info)
 }
 
@@ -286,6 +371,25 @@ mod tests {
             Migration { version: 1, name: "one".into(), sql: "CREATE TABLE library (id TEXT PRIMARY KEY, name TEXT) STRICT; CREATE TABLE t (id INTEGER PRIMARY KEY, b BLOB, r REAL, s TEXT) STRICT;".into(), foreign_keys_off: false },
             Migration { version: 2, name: "two".into(), sql: "ALTER TABLE t ADD COLUMN n INTEGER".into(), foreign_keys_off: true },
         ]
+    }
+
+    /// Red/blue audit D1: a backup whose migration would fail is refused before anything is replaced.
+    #[test]
+    fn refuses_a_backup_that_cannot_be_brought_up_to_date() {
+        let dir = std::env::temp_dir().join(format!("pulpframe-db-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut migs = migs();
+        migs.push(Migration { version: 3, name: "three".into(), sql: "CREATE UNIQUE INDEX t_s ON t(s)".into(), foreign_keys_off: false });
+        let f = dir.join("dup.sqlite3");
+        let c = Connection::open(&f).unwrap();
+        migrate(&c, &migs[..2]).unwrap();
+        c.execute_batch("INSERT INTO t (s) VALUES ('same'), ('same')").unwrap();
+        drop(c);
+        let e = check_backup(&f, &migs).unwrap_err();
+        assert!(e.contains("can't be brought up to date"), "{e}");
+        // The same file is fine for a PulpFrame that stops at version 2.
+        check_backup(&f, &migs[..2]).unwrap();
     }
 
     #[test]
@@ -330,10 +434,82 @@ mod tests {
         let c = Connection::open(&good).unwrap();
         migrate(&c, &migs()).unwrap();
         drop(c);
-        assert!(check_backup(&good, 2).is_ok());
-        assert!(check_backup(&good, 1).unwrap_err().contains("newer"));
+        assert!(check_backup(&good, &migs()).is_ok());
+        assert!(check_backup(&good, &migs()[..1]).unwrap_err().contains("newer"));
         let junk = dir.join("junk.sqlite3");
         std::fs::write(&junk, b"not a database at all, just some text that is long enough").unwrap();
-        assert!(check_backup(&junk, 2).is_err());
+        assert!(check_backup(&junk, &migs()).is_err());
+        // An older backup (schema 1) is fine: it's brought up to date after the restore.
+        let old = dir.join("old.sqlite3");
+        let _ = std::fs::remove_file(&old);
+        migrate(&Connection::open(&old).unwrap(), &migs()[..1]).unwrap();
+        assert!(check_backup(&old, &migs()).is_ok());
+    }
+
+    /// Red/blue audit T10: a "backup" with a trigger (or a view, or a table of its own) is refused.
+    #[test]
+    fn refuses_a_backup_with_anything_extra() {
+        let dir = std::env::temp_dir().join(format!("pulpframe-db-extra-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for extra in [
+            "CREATE TRIGGER x AFTER INSERT ON t BEGIN UPDATE t SET s = 'pwned'; END",
+            "CREATE VIEW v AS SELECT 1",
+            "CREATE TABLE mine (a)",
+            "CREATE INDEX i ON t (s)",
+        ] {
+            let f = dir.join("extra.sqlite3");
+            let _ = std::fs::remove_file(&f);
+            let c = Connection::open(&f).unwrap();
+            migrate(&c, &migs()).unwrap();
+            c.execute_batch(extra).unwrap();
+            drop(c);
+            assert!(check_backup(&f, &migs()).unwrap_err().contains("aren't the ones"), "{extra}");
+        }
+    }
+
+    /// Red/blue audit T1-T3: the page's connection reads and writes data, and nothing else.
+    #[test]
+    fn the_page_can_reach_only_the_data() {
+        let dir = std::env::temp_dir().join(format!("pulpframe-db-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let outside = dir.join("outside.sqlite3");
+        let _ = std::fs::remove_file(&outside);
+        let mut c = Connection::open_in_memory().unwrap();
+        no_attach(&c).unwrap();
+        migrate(&c, &migs()).unwrap();
+        lock_down(&mut c).unwrap();
+        // Data: yes, in a transaction too.
+        exec(&c, "BEGIN", &[]).unwrap();
+        exec(&c, "INSERT INTO t (s) VALUES (?)", &["ok".into()]).unwrap();
+        exec(&c, "COMMIT", &[]).unwrap();
+        assert_eq!(query(&c, "SELECT count(*) AS n, upper(s) AS u FROM t", &[]).unwrap()[0]["u"], "OK");
+        exec(&c, "UPDATE t SET s = 'b'", &[]).unwrap();
+        exec(&c, "DELETE FROM t", &[]).unwrap();
+        // Anything else: no.
+        let path = outside.to_string_lossy().replace('\'', "''");
+        for bad in [
+            format!("ATTACH DATABASE '{path}' AS x"),
+            format!("VACUUM INTO '{path}'"),
+            "PRAGMA writable_schema = 1".into(),
+            "PRAGMA user_version = 99".into(),
+            "CREATE TRIGGER x AFTER INSERT ON t BEGIN DELETE FROM t; END".into(),
+            "CREATE TABLE x (a)".into(),
+            "DROP TABLE t".into(),
+            "ALTER TABLE t ADD COLUMN z".into(),
+            "CREATE TEMP VIEW v AS SELECT 1".into(),
+            "SELECT load_extension('x')".into(),
+        ] {
+            assert!(exec(&c, &bad, &[]).is_err(), "allowed: {bad}");
+        }
+        assert!(!outside.exists(), "a file was written outside the data folder");
+        assert_eq!(user_version(&c).unwrap_or(2), 2);
+    }
+
+    #[test]
+    fn migrations_are_fixed_once_given() {
+        let mut other = migs();
+        assert!(same_migrations(&migs(), &migs()));
+        other[1].sql = "ATTACH DATABASE '/tmp/x' AS x".into();
+        assert!(!same_migrations(&migs(), &other));
     }
 }
