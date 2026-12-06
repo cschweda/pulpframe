@@ -94,6 +94,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('table', { name: 'In the reader' })).toBeVisible()
     await s('help')
 
+    await gotoApp(page, '/privacy')
+    await expect(page.getByRole('heading', { name: 'Visitor counts' })).toBeVisible()
+    await s('privacy')
+
     await gotoApp(page, '/settings')
     await expect(page.getByTestId('cache-info')).toBeVisible()
     await s('settings')

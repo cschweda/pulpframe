@@ -23,18 +23,19 @@ function* htmlFiles(d) {
   }
 }
 
-const policy = hashes => [
+const policy = (hashes, analytics) => [
   `default-src 'self'`,
   // The app's own scripts, its inline ones by hash, and WebAssembly (SQLite, libarchive, pdf.js).
-  `script-src 'self' 'wasm-unsafe-eval' ${hashes.join(' ')}`,
+  `script-src 'self' 'wasm-unsafe-eval' ${hashes.join(' ')}${analytics ? ' https://plausible.io' : ''}`,
   `worker-src 'self' blob:`,
   // Nuxt UI and the colour mode set styles at run time.
   `style-src 'self' 'unsafe-inline'`,
   // Pages and covers are blob: URLs; PDF pages are drawn on canvases.
   `img-src 'self' blob: data:`,
   `font-src 'self' data:`,
-  // Only this site: the demo library and the sample. Comics are read from disk, never fetched.
-  `connect-src 'self' blob: data:`,
+  // Only this site: the demo library and the sample (and Plausible's page views, where
+  // the page has it). Comics are read from disk, never fetched.
+  `connect-src 'self' blob: data:${analytics ? ' https://plausible.io' : ''}`,
   `media-src 'self' blob:`,
   `manifest-src 'self'`,
   `object-src 'none'`,
@@ -52,7 +53,7 @@ for (const file of htmlFiles(dir)) {
     if (/type="application\/json"/.test(m[1])) continue
     hashes.add(`'sha256-${createHash('sha256').update(m[2], 'utf8').digest('base64')}'`)
   }
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy([...hashes])}">`
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy([...hashes], html.includes('https://plausible.io/'))}">`
   if (!/<head[^>]*>/.test(html)) throw new Error(`No <head> in ${file}`)
   html = html.replace(/<head[^>]*>/, h => `${h}${meta}`)
   writeFileSync(file, html)

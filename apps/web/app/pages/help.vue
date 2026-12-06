@@ -162,6 +162,7 @@ const gridKeys = [
         <h2 id="privacy-h">Privacy</h2>
         <p>Your comics never leave your computer: PulpFrame reads them straight from your disk and never changes them, unless you choose <strong>Delete file…</strong> on a cover. There's no account. Your progress and settings are stored on this computer only: in this browser, or in the desktop app's data folder.</p>
         <p>If you turn on sync, your progress (which comics, which page, finished or not) is encrypted on this computer before it's sent, with a key made from your sync code. The sync service stores only that encrypted data, under an anonymous number, and can't read it. Comic files are never sent. <strong>Delete synced progress…</strong> in Settings removes it from the service. With sync off, the desktop app never contacts the service.</p>
+        <p>The website counts visits with Plausible, which uses no cookies and never learns what you read or search for; the desktop app has no analytics. The <NuxtLink to="/privacy" class="text-primary underline">Privacy page</NuxtLink> has the details.</p>
       </section>
 
       <section id="accessibility" aria-labelledby="accessibility-h" class="help-section">

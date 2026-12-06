@@ -56,12 +56,22 @@ PulpFrame's reader is a static web app served from a DigitalOcean droplet. **Com
 The droplet also runs a few small services around the reader:
 
 - **Demo library** (Phase 1): four public-domain comics from 1940 to 1950, so you can try PulpFrame before connecting your own folders.
-- **Privacy-friendly analytics** (Phase 1): anonymous page views only, self-hosted.
+- **Privacy-friendly analytics:** [Plausible](https://plausible.io/data-policy), on pulpframe.com only (never in the desktop app, on localhost or on other copies of PulpFrame). No cookies and no personal data; each report carries only the kind of page, with comic and library IDs and searches taken out.
 - **Sync** (Phase 5, opt-in): carries your reading progress between computers. It stores only encrypted progress data under an anonymous ID (it can't read it), never comic files. A status light at the top of each page shows whether it's up. Code: `apps/sync`, no dependencies.
+
+## Privacy
+
+PulpFrame has no accounts. The full note is the app's Privacy page ([pulpframe.com/privacy](https://pulpframe.com/privacy)); in short:
+
+- **Your comics** are read where they are, on your own computer. They're never uploaded, and PulpFrame never changes them.
+- **Your libraries, covers, progress and settings** stay on your computer, in the browser's own storage or the desktop app's folder.
+- **Sync** is off unless you turn it on. It stores your reading progress encrypted with your sync code (the server can't read it), under an anonymous ID, with no name, email or password. **Delete synced progress…** in Settings removes it at once; a copy unchanged for 400 days is deleted too. The sync service remembers internet addresses in memory only, for about an hour, to limit abuse.
+- **Visitor counts** on pulpframe.com come from Plausible: no cookies, no personal data, and never what you read or search for. The desktop app has none.
+- **The server keeps no visitor logs**, only errors. The desktop app contacts pulpframe.com only when sync is on.
 
 ## Docs
 
-- **Using PulpFrame:** the Help page in the app (`/help`): libraries, reading, keyboard shortcuts, backups, browsers, privacy. It works offline and matches the version you run.
+- **Using PulpFrame:** the Help page in the app (`/help`): libraries, reading, keyboard shortcuts, backups, browsers. The Privacy page (`/privacy`) says what's kept and where. It works offline and matches the version you run.
 - [Design document](docs/design.md)
 - Plans and results: [Phase 0](docs/phase0-results.md), [Phase 1](docs/phase1-plan.md), [Phase 2](docs/phase2-plan.md), [Phase 3](docs/phase3-plan.md), [Phase 4](docs/phase4-plan.md)
 - [Accessibility: the WCAG 2.2 AA audit](docs/accessibility.md)

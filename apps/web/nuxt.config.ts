@@ -20,6 +20,17 @@ const sampleDir = fileURLToPath(new URL('../../samples', import.meta.url))
 // service worker (the app is on disk already), and none of the development-only
 // files (the 95 MB demo, test pages) in the bundle.
 const desktop = !!process.env.TAURI_ENV_PLATFORM
+
+// Privacy-friendly analytics for pulpframe.com: Plausible's snippet, loaded by a
+// check of the address. Its reports carry the kind of page only (see the privacy page). scripts/csp.mjs lets plausible.io in for pages that use it.
+const plausible = String.raw`if (location.hostname === 'pulpframe.com') {
+  var s = document.createElement('script'); s.async = true; s.src = 'https://plausible.io/js/pa-_ckGgEvw0VSzSCebBtB-G.js'; document.head.appendChild(s);
+  window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
+  /* Only the kind of page goes: no searches (?q=), no comic or library IDs. */
+  plausible.init({ transformRequest: function (p) {
+    p.u = p.u.split(/[?#]/)[0].replace(/\/(read|libraries)\/[^\/]+/, '/$1/_ID_'); return p
+  } })
+}`
 // "Try the demo" adds the demo library where it's built, and the sample comic
 // elsewhere: in the desktop app, and in a fresh clone of the repo.
 // PULPFRAME_DEMO_URL: the demo library is served from there instead, not from
@@ -67,6 +78,9 @@ export default defineNuxtConfig({
         { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
       ],
       meta: [{ name: 'theme-color', content: '#2b1d17' }],
+      // Plausible (anonymous page views, no cookies) on pulpframe.com only: never in the
+      // desktop app, on localhost, or on someone else's copy of PulpFrame.
+      script: desktop ? [] : [{ innerHTML: plausible }],
     },
   },
   // Offline (Phase 3): a service worker keeps the built app, so PulpFrame opens

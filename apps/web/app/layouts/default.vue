@@ -23,6 +23,7 @@ const footer = computed<NavigationMenuItem[]>(() => [
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
   { label: 'Help', icon: 'i-lucide-circle-help', to: '/help' },
   { label: 'Status', icon: 'i-lucide-activity', to: '/status' },
+  { label: 'Privacy', icon: 'i-lucide-shield-check', to: '/privacy' },
   { label: 'Phase 0 spike', icon: 'i-lucide-flask-conical', to: '/spike' },
 ])
 
