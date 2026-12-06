@@ -118,7 +118,7 @@ Four attackers, each told to be ruthless, went after one area each:
 - **the data layer and the UI:** backups, settings, the demo manifest;
 - **the desktop app's bridge to the disk.**
 
-They ran every attack against the real code, in Chromium or under the unit tests, unless it says *reasoned*. Fixed in v0.1.2, except P6, which was fixed when the site went up.
+They ran every attack against the real code, in Chromium or under the unit tests, unless it says *reasoned*. Fixed in v0.1.2, except P6, which was fixed afterwards in the website’s build.
 
 **Malicious comics**
 
