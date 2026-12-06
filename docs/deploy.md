@@ -1,5 +1,7 @@
 # Putting pulpframe.com on the droplet
 
+**Live since 6 December 2026.** These are the steps that put it there, for doing it again.
+
 PulpFrame's website is static files: the app, built by `pnpm generate`. Nothing runs on the server, and no comic is ever sent to it. The steps below:
 - point pulpframe.com at the DigitalOcean droplet (DNSimple);
 - set the site up in Laravel Forge, which builds it on the droplet at every push to `main`.
@@ -60,14 +62,10 @@ The droplet has Node 22.23 and Corepack (checked 6 December 2026), which build P
      - **Shared paths** and **npm authentication:** none.
    - **Create site.** Forge makes `/home/forge/pulpframe.com`, next to the other sites' folders; nothing of theirs changes.
 3. **Deploy script:** Site → **Deployments** → **Deploy script**. Replace everything there with the contents of `deploy/forge-deploy.sh`, and save.
-4. **Nginx:** Site → **Settings** → **Nginx** (Edit Nginx configuration).
-   - **Keep:** Forge's `listen`, `server_name`, `root`, SSL and `include forge-conf/…` lines. `root` should end in `/pulpframe.com/current/live`.
-   - **Replace:** the rest of the `server { … }` block with the settings in `deploy/nginx.conf`.
-   - **Remove:** the `location ~ \.php$` block, if there is one.
-   - Save. If Forge reports an error, the message names the line.
+4. **Nginx:** Site → **Domains** → **Edit Nginx configuration**. Replace the whole box with `deploy/nginx.conf`, changing the site ID (`3538619`, in the `include forge-conf/…` and `error_log` lines) if Forge shows a different one. Save; Forge checks it as it saves, and no deploy is needed afterwards.
 5. **Deploy:** **Deploy now**.
    - The first build takes a few minutes: it installs the packages, builds, adds the security policy and activates the release.
-6. **HTTPS:** once `dig` (step 1.6) shows the droplet's address, go to Site → **SSL** → **Let's Encrypt**. Enter `pulpframe.com,www.pulpframe.com` and obtain the certificate. Forge adds the HTTPS lines to the Nginx settings and keeps yours.
+6. **HTTPS:** Site → **Domains** → **Certificates**: Let's Encrypt for pulpframe.com and www, once `dig` (step 1.6) shows the droplet's address. (On 6 December 2026 Forge had already issued it when the site was created.)
 
 ## 4. Check it
 
