@@ -71,6 +71,7 @@ PulpFrame has no accounts. The full note is the app's Privacy page ([pulpframe.c
 
 ## Docs
 
+- **What's changed:** [CHANGELOG.md](CHANGELOG.md), also linked from the status bar at the bottom of every page.
 - **Using PulpFrame:** the Help page in the app (`/help`): libraries, reading, keyboard shortcuts, backups, browsers. The Privacy page (`/privacy`) says what's kept and where. It works offline and matches the version you run.
 - [Design document](docs/design.md)
 - Plans and results: [Phase 0](docs/phase0-results.md), [Phase 1](docs/phase1-plan.md), [Phase 2](docs/phase2-plan.md), [Phase 3](docs/phase3-plan.md), [Phase 4](docs/phase4-plan.md)

@@ -8,6 +8,11 @@ test('help is linked from every page and lists the shortcuts', async ({ page }) 
   for (const url of ['/', '/all', '/settings']) {
     await gotoApp(page, url)
     await expect(page.getByRole('link', { name: 'Help' })).toBeVisible()
+    // The status bar: the version, the changelog and the code, on every page.
+    const bar = page.getByTestId('status-bar')
+    await expect(bar.getByTestId('app-version')).toHaveText(/PulpFrame \d+\.\d+\.\d+/)
+    await expect(bar.getByRole('link', { name: 'Changelog' })).toHaveAttribute('href', 'https://github.com/cschweda/pulpframe/blob/main/CHANGELOG.md')
+    await expect(bar.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/cschweda/pulpframe')
   }
   await page.getByRole('link', { name: 'Help' }).click()
   await expect(page).toHaveURL(/\/help$/)

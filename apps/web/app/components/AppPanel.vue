@@ -84,5 +84,8 @@ const scanPercent = computed(() => {
         <slot />
       </main>
     </template>
+    <template #footer>
+      <AppStatusBar />
+    </template>
   </UDashboardPanel>
 </template>

@@ -1,7 +1,14 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { execSync } from 'node:child_process'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+// The status bar's version: the app's (the desktop app's tauri.conf.json is the one
+// place it's set) and the commit it was built from, where git is there to ask.
+const appVersion: string = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).version
+let commit = ''
+try { commit = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() } catch {}
 
 // pdf.js's decoders (JPEG 2000, JBIG2), CMaps and standard fonts, served from
 // /pdfjs/ by the app itself: no CDN. pdfjs-dist is a dependency of @pulpframe/archive.
@@ -131,7 +138,7 @@ export default defineNuxtConfig({
     // demoUrl: where the demo library is served; NUXT_PUBLIC_DEMO_URL points it at the droplet.
     // demoIsSample: it's the one sample comic, not the four-comic demo (the home page says which).
     // syncUrl: the sync service, when it isn't this site's /sync/ (the desktop app uses pulpframe.com's).
-    public: { syncUrl: process.env.PULPFRAME_SYNC_URL ?? '', panelPages, panelLabels, demoUrl: demoIsSample ? '/sample/' : hostedDemo || '/demo/', demoIsSample },
+    public: { syncUrl: process.env.PULPFRAME_SYNC_URL ?? '', panelPages, panelLabels, demoUrl: demoIsSample ? '/sample/' : hostedDemo || '/demo/', demoIsSample, appVersion, commit },
   },
   vite: {
     // SQLite-WASM finds sqlite3.wasm next to its own module (import.meta.url); pre-bundling would move it.
