@@ -37,7 +37,9 @@ export const DEFAULTS = {
   maxBlobs: 50_000,
   maxTotal: 4 * 1024 ** 3,
   requestsPerMinute: 120, // per address
-  newIdsPerHour: 10, // per address
+  newIdsPerHour: 10, // per address (an IPv6 address counts by its /64 network)
+  newIdsPerHourTotal: 300, // from all addresses together
+  maxAddresses: 100_000, // addresses the rate limits remember at once
   expireDays: 400,
   minFreeBytes: 1024 ** 3, // below this the health check says degraded, and new blobs are refused
   // The desktop app's web views (Tauri), the only other origins allowed.
@@ -85,11 +87,20 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
   }
 
   // --- Rate limits, per address, in memory (a restart forgives everyone).
-  const buckets = new Map() // address -> { tokens, at, newIds: [times] }
+  const buckets = new Map() // address key -> { tokens, at, newIds: [times] }
+  let newIdsTotal = [] // times of new IDs from everyone, this past hour
   function bucket(addr) {
-    let b = buckets.get(addr)
+    const key = addressKey(addr)
+    let b = buckets.get(key)
     const t = now()
-    if (!b) { b = { tokens: opt.requestsPerMinute, at: t, newIds: [] }; buckets.set(addr, b) }
+    if (!b) {
+      // Full: forget the address heard from longest ago (Map keeps insertion order; reuse re-inserts).
+      if (buckets.size >= opt.maxAddresses) buckets.delete(buckets.keys().next().value)
+      b = { tokens: opt.requestsPerMinute, at: t, newIds: [] }
+    } else {
+      buckets.delete(key)
+    }
+    buckets.set(key, b)
     b.tokens = Math.min(opt.requestsPerMinute, b.tokens + (t - b.at) / 60_000 * opt.requestsPerMinute)
     b.at = t
     return b
@@ -127,7 +138,15 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
     try { await writeFile(probe, 'ok'); await rm(probe, { force: true }); return true } catch { return false }
   }
 
+  // The disk checks behind the health report run at most every 10 seconds.
+  let healthCache = null
   async function health() {
+    const t = now()
+    if (!healthCache || t - healthCache.at > 10_000) healthCache = { at: t, report: computeHealth() }
+    const report = await healthCache.report
+    return { ...report, uptime: uptimeText(now() - started) }
+  }
+  async function computeHealth() {
     const [canWrite, free] = await Promise.all([writable(), freeBytes()])
     const roomy = free === null ? null : free >= opt.minFreeBytes
     const underCaps = sizes.size < opt.maxBlobs && total < opt.maxTotal
@@ -197,16 +216,16 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
       })
     }
 
+    const b = bucket(clientAddress(req))
+    if (b.tokens < 1) return refuse(res, 429, 'too many requests; try again in a minute', { ...cors, 'Retry-After': '60' })
+    b.tokens -= 1
+
     if (url.pathname === '/sync/health' && req.method === 'GET') return send(res, 200, await health(), cors)
 
     const m = /^\/sync\/v1\/blob\/([^/]+)$/.exec(url.pathname)
     if (!m) return send(res, 404, { error: 'not found' }, cors)
     const id = m[1]
     if (!ID.test(id)) return refuse(res, 400, 'bad id', cors)
-
-    const b = bucket(clientAddress(req))
-    if (b.tokens < 1) return refuse(res, 429, 'too many requests; try again in a minute', { ...cors, 'Retry-After': '60' })
-    b.tokens -= 1
 
     if (req.method === 'GET') {
       counts.reads++
@@ -229,23 +248,38 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
           counts.conflicts++
           return send(res, 412, { error: 'another computer saved first' }, { ...cors, ...(currentTag ? { ETag: currentTag } : {}) })
         }
+        const free = current ? null : await freeBytes()
+        // From here to the reservation there's no await: the checks and the
+        // counting happen together, so saves arriving at once can't all pass
+        // a cap that only one of them fits under.
+        const t = now()
         if (!current) {
-          const t = now()
           b.newIds = b.newIds.filter(x => t - x < 3600_000)
+          newIdsTotal = newIdsTotal.filter(x => t - x < 3600_000)
           if (b.newIds.length >= opt.newIdsPerHour) return refuse(res, 429, 'too many new sync codes from here; try again later', { ...cors, 'Retry-After': '3600' })
-          const free = await freeBytes()
+          if (newIdsTotal.length >= opt.newIdsPerHourTotal) return refuse(res, 429, 'too many new sync codes right now; try again later', { ...cors, 'Retry-After': '3600' })
           if (sizes.size >= opt.maxBlobs || (free !== null && free < opt.minFreeBytes)) return refuse(res, 507, 'the sync service is full', cors)
-          b.newIds.push(t)
         }
-        const grow = body.length - (sizes.get(id) ?? 0)
+        const before = sizes.get(id)
+        const grow = body.length - (before ?? 0)
         if (total + grow > opt.maxTotal) return refuse(res, 507, 'the sync service is full', cors)
-        await mkdir(join(data, id.slice(0, 2)), { recursive: true })
-        const tmp = `${pathOf(id)}.${randomUUID()}.tmp`
-        const fh = await open(tmp, 'w')
-        try { await fh.writeFile(body); await fh.sync() } finally { await fh.close() }
-        await rename(tmp, pathOf(id))
+        // Reserve: counted now, given back if the write fails.
         total += grow
         sizes.set(id, body.length)
+        if (!current) { b.newIds.push(t); newIdsTotal.push(t) }
+        const tmp = `${pathOf(id)}.${randomUUID()}.tmp`
+        try {
+          await mkdir(join(data, id.slice(0, 2)), { recursive: true })
+          const fh = await open(tmp, 'w')
+          try { await fh.writeFile(body); await fh.sync() } finally { await fh.close() }
+          await rename(tmp, pathOf(id))
+        } catch (e) {
+          total -= grow
+          if (before === undefined) sizes.delete(id)
+          else sizes.set(id, before)
+          await rm(tmp, { force: true }).catch(() => {})
+          throw e
+        }
         counts.writes++
         return send(res, current ? 200 : 201, { saved: true }, { ...cors, ETag: etagOf(body) })
       })
@@ -269,6 +303,20 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
   server.headersTimeout = 10_000
   server.on('close', () => { clearInterval(sweep); clearInterval(expiry) })
   return { server, counts, health, expire }
+}
+
+/**
+ * The key an address is rate-limited under: an IPv4 address as it is, an IPv6
+ * address by its /64 network (one connection usually has a whole /64 to pick from).
+ */
+export function addressKey(addr) {
+  const a = String(addr).replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, '')
+  if (!a.includes(':')) return a
+  const [head, tail = ''] = a.split('::')
+  const h = head ? head.split(':') : []
+  const t = tail ? tail.split(':') : []
+  const groups = a.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h
+  return `${groups.slice(0, 4).map(g => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`
 }
 
 function uptimeText(ms) {
