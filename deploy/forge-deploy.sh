@@ -1,14 +1,16 @@
 # PulpFrame's deploy script for Laravel Forge (Site → Deployments → Deploy script).
-# Paste this in whole. Forge runs it in the site's folder, /home/forge/pulpframe.com.
+# Paste this in whole.
 #
-# It builds the static site into a new release folder, then switches the
-# `live` link to it in one step, so visitors never see a half-built site,
-# and a failed build leaves the live site as it was. The last 3 releases are kept.
-set -euo pipefail
+# The site uses Forge's zero-downtime deployments (on by default, and fixed
+# once a site exists): $CREATE_RELEASE() clones this commit into a new release
+# folder, the build runs there and leaves the site in its `live` folder, and
+# $ACTIVATE_RELEASE() switches `current` to it. Forge's web directory is /live,
+# so Nginx serves current/live. If any step fails, the live site stays as it was.
+$CREATE_RELEASE()
 
-SITE=/home/forge/pulpframe.com
-cd "$SITE"
-git pull origin main
+cd $FORGE_RELEASE_DIRECTORY
+
+set -eo pipefail
 
 # Node 22 or newer (the droplet's; CI uses 24, and both build it), and the pnpm
 # version package.json names, through Corepack.
@@ -18,12 +20,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm generate
 node scripts/csp.mjs apps/web/.output/public
 
-RELEASE="$SITE/releases/$(date +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD)"
-mkdir -p "$SITE/releases"
-cp -a apps/web/.output/public "$RELEASE"
-ln -sfn "$RELEASE" "$SITE/live.tmp"
-mv -Tf "$SITE/live.tmp" "$SITE/live"   # the switch: atomic
+rm -rf live
+cp -a apps/web/.output/public live
 
-# Keep the newest 3 releases.
-ls -1dt "$SITE"/releases/*/ | tail -n +4 | xargs -r rm -rf
-echo "Live: $RELEASE"
+$ACTIVATE_RELEASE()

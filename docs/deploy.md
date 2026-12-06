@@ -52,22 +52,21 @@ The droplet has Node 22.23 and Corepack (checked 6 December 2026), which build P
    - **Generate a site deploy key:** off. The repository is public.
    - **Advanced settings:**
      - **Root directory:** `/`.
-     - **Web directory:** `/live`. The deploy script builds each release in its own folder and points `live` at it, the same way utenat.com does on this droplet.
+     - **Web directory:** `/live`. Each release's build ends up in its `live` folder, so Nginx serves `current/live`.
      - **Frontend package manager:** None. The deploy script installs the packages itself, with the pnpm version the project names.
      - **Website isolation:** off.
      - **Push to deploy:** on. Each push to `main` rebuilds the site.
-     - **Zero downtime deployments:** **off**. The deploy script already does this, with its own release folders; Forge's version would make a second set, and `/live` would no longer be found.
+     - **Zero downtime deployments:** on (the default). It can't be changed once the site exists, and the deploy script is written for it: `$CREATE_RELEASE()` clones each deploy into a new release folder, and `$ACTIVATE_RELEASE()` switches `current` to it once the build has worked.
      - **Shared paths** and **npm authentication:** none.
-   - **Create site.** Forge clones the repository into `/home/forge/pulpframe.com`, next to the other sites' folders; nothing of theirs changes.
+   - **Create site.** Forge makes `/home/forge/pulpframe.com`, next to the other sites' folders; nothing of theirs changes.
 3. **Deploy script:** Site → **Deployments** → **Deploy script**. Replace everything there with the contents of `deploy/forge-deploy.sh`, and save.
 4. **Nginx:** Site → **Settings** → **Nginx** (Edit Nginx configuration).
-   - **Keep:** Forge's `listen`, `server_name`, `root`, SSL and `include forge-conf/…` lines. `root` should end in `/pulpframe.com/live`.
+   - **Keep:** Forge's `listen`, `server_name`, `root`, SSL and `include forge-conf/…` lines. `root` should end in `/pulpframe.com/current/live`.
    - **Replace:** the rest of the `server { … }` block with the settings in `deploy/nginx.conf`.
    - **Remove:** the `location ~ \.php$` block, if there is one.
    - Save. If Forge reports an error, the message names the line.
 5. **Deploy:** **Deploy now**.
-   - The first build takes a few minutes: it installs the packages, builds, adds the security policy and switches `live`.
-   - The log ends with `Live: /home/forge/pulpframe.com/releases/…`.
+   - The first build takes a few minutes: it installs the packages, builds, adds the security policy and activates the release.
 6. **HTTPS:** once `dig` (step 1.6) shows the droplet's address, go to Site → **SSL** → **Let's Encrypt**. Enter `pulpframe.com,www.pulpframe.com` and obtain the certificate. Forge adds the HTTPS lines to the Nginx settings and keeps yours.
 
 ## 4. Check it

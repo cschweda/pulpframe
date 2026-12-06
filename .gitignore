@@ -14,6 +14,6 @@ playwright-report/
 apps/web/dist
 fixtures/demo/
 
-# Forge deploys (deploy/forge-deploy.sh)
-/releases/
-/live
+
+# The deploy script copies the build here (deploy/forge-deploy.sh)
+/live/
