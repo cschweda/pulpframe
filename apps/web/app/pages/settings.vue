@@ -97,6 +97,36 @@ async function exportBackup() {
   }
 }
 
+// --- Progress file (Phase 5): merged, not replaced ---
+const progressInput = ref<HTMLInputElement>()
+async function saveProgressFile() {
+  busy.value = true
+  try {
+    const blob = await cat.exportProgressFile()
+    if (!await cat.download(blob, `pulpframe-progress-${new Date().toISOString().slice(0, 10)}.json`)) return
+    say(`Progress file saved (${size(blob.size)}). Load it in PulpFrame on your other computer.`)
+  } catch (e) {
+    say(`The progress file couldn’t be saved: ${(e as Error).message}`)
+  } finally {
+    busy.value = false
+  }
+}
+async function loadProgressFile(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  ;(e.target as HTMLInputElement).value = ''
+  if (!f) return
+  busy.value = true
+  try {
+    const r = await cat.importProgressFile(f)
+    const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`
+    say(`Progress loaded: ${n(r.updated, 'comic', 'comics')} brought up to date, ${n(r.unchanged, 'already up to date', 'already up to date')}${r.skipped ? `, ${n(r.skipped, 'entry', 'entries')} that didn’t make sense left out` : ''}.`)
+  } catch (err) {
+    say(`That file couldn’t be loaded, and nothing was changed: ${(err as Error).message}.`)
+  } finally {
+    busy.value = false
+  }
+}
+
 function pickBackup(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   if (f) restoring.value = f
@@ -186,6 +216,19 @@ async function restore() {
           <UButton icon="i-lucide-download" :loading="busy" :disabled="!cat.store()" data-testid="export" @click="exportBackup">Save a backup</UButton>
           <UButton color="neutral" variant="outline" icon="i-lucide-upload" :disabled="busy || !cat.store()" @click="fileInput?.click()">Restore a backup…</UButton>
           <input ref="fileInput" type="file" accept=".sqlite3,.sqlite,.db,application/vnd.sqlite3,application/x-sqlite3" class="hidden" data-testid="restore-file" @change="pickBackup">
+        </div>
+      </section>
+
+      <section aria-labelledby="progress-heading" class="space-y-4">
+        <h2 id="progress-heading" class="text-lg font-semibold">Your progress on another computer</h2>
+        <p class="text-sm text-muted">
+          A small file with where you are in each comic, what you’ve finished, and which comics read right to left.
+          Loading it <strong>adds to</strong> what’s here: for each comic, the more recent place wins. Nothing else changes.
+        </p>
+        <div class="flex flex-wrap gap-3">
+          <UButton icon="i-lucide-download" :loading="busy" :disabled="!cat.store()" data-testid="progress-save" @click="saveProgressFile">Save progress file</UButton>
+          <UButton color="neutral" variant="outline" icon="i-lucide-upload" :disabled="busy || !cat.store()" @click="progressInput?.click()">Load progress file…</UButton>
+          <input ref="progressInput" type="file" accept=".json,application/json" class="hidden" data-testid="progress-file" @change="loadProgressFile">
         </div>
       </section>
 

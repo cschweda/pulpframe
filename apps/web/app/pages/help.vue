@@ -125,6 +125,7 @@ const gridKeys = [
         <p>Your progress, settings and the catalog live in this browser. In <NuxtLink to="/settings" class="text-primary underline">Settings</NuxtLink>:</p>
         <ul>
           <li><strong>Save a backup</strong> downloads all of it as one file; <strong>Restore a backup…</strong> puts it back, here or in another browser. Your comic files aren't in it.</li>
+          <li><strong>Save progress file</strong> saves just where you are in each comic. On your other computer, <strong>Load progress file…</strong> adds it to what's there: for each comic the more recent place wins, and nothing else changes. That's the way to carry your reading between a desktop and a laptop.</li>
           <li><strong>Keep my data</strong> asks the browser not to clear PulpFrame's storage when space runs low.</li>
           <li>RAR and 7z comics are unpacked once into a cache so pages turn quickly; set its size or clear it under <strong>Storage</strong>.</li>
         </ul>

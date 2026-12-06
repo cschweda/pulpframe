@@ -7,7 +7,7 @@
 import { ComicReader } from '@pulpframe/archive/client'
 import { type ScanProgress, type ScanResult, scanLibrary } from '@pulpframe/core'
 import { type AccessState, FsaSource, HttpSource, type LibraryRef, type LibrarySource, NativeSource, SessionSource, pickFolderWithInput, supportsFolderPicker } from '@pulpframe/sources'
-import { OpfsStore, type Ownership, type QueuedStore, TabLock, TauriStore } from '@pulpframe/store'
+import { MAX_PROGRESS_FILE, type MergeResult, OpfsStore, type Ownership, type QueuedStore, TabLock, TauriStore, exportProgress, mergeProgress, parseProgressFile } from '@pulpframe/store'
 
 export interface LibraryView {
   ref: LibraryRef
@@ -318,6 +318,19 @@ async function importBackup(file: Blob) {
   version.value++
 }
 
+/** Your progress as a small file to take to another computer (Phase 5 step 3). */
+async function exportProgressFile(): Promise<Blob> {
+  return new Blob([JSON.stringify(await exportProgress(need()), null, 1)], { type: 'application/json' })
+}
+
+/** Merge a progress file from another computer: the newer entry wins for each comic. */
+async function importProgressFile(file: Blob): Promise<MergeResult> {
+  if (file.size > MAX_PROGRESS_FILE) throw new Error('it’s too big to be a progress file')
+  const result = await mergeProgress(need(), parseProgressFile(await file.text()))
+  version.value++
+  return result
+}
+
 /** Download a file the app made (a backup). The desktop app asks where to save it. */
 async function download(blob: Blob, name: string): Promise<boolean> {
   if (isDesktop()) return (await useDesktop()).save(blob, name)
@@ -337,7 +350,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    folderMode, folderPaths: readonly(folderPaths), start, scan, changed, hideComic, hiddenCount, showHidden, canDeleteFile, deleteComicFile, setRead, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
+    folderMode, folderPaths: readonly(folderPaths), start, scan, changed, exportProgressFile, importProgressFile, hideComic, hiddenCount, showHidden, canDeleteFile, deleteComicFile, setRead, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
     store: () => store,
     sourceFor,
     reader: getReader,

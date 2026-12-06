@@ -15,7 +15,12 @@ From `design.md` §10: progress following you between computers (export and impo
    - At the last page, a **Next:** button opens the next issue of the series, ordered by volume, number, year, then file name, across all libraries, skipping another copy of the same comic. Screen readers hear it too.
    - Home's **Up next** shows the next unstarted issue of each series you've finished one of, newest first.
    - On the way: leaving the reader now saves your place at once and refreshes the covers. Before, the library you went back to could still show the comic as unread.
-3. **Progress file.** Save just your progress (pages reached, finished, reading direction) as a small file, and load one from another computer. Unlike a backup restore, this **merges**: for each comic the newer entry wins, and nothing else is replaced. This works between any two copies of PulpFrame (browser or desktop) with no server.
+3. **Progress file.** **Done.** Settings → **Your progress on another computer**.
+   - **What it holds:** a small JSON file with each comic's page, whether it's finished, and its reading direction, all by fingerprint.
+   - **Loading merges:** for each comic the newer entry wins, a finished comic stays finished, and nothing else is replaced. Loading the same file twice changes nothing.
+   - **Where it works:** between any two copies of PulpFrame, browser or desktop, with no server.
+   - **Checks:** the file is checked as hostile input. It must be under 32 MB, with sane fingerprints and pages, and with no dates in the future, which would otherwise win every merge for ever. Bad entries are left out and counted.
+   - **Code:** `packages/store/src/progress-file.ts`.
 4. **Sync service (opt-in).** Needs the site on the droplet; design in `design.md` §14, decision 1.
    - **Identity:** an anonymous sync code, a long random key shown once and entered on the second computer. No email, no account.
    - **Privacy:** progress is encrypted in the app with a key derived from the code, so the server stores only ciphertext under an opaque ID.
