@@ -8,7 +8,7 @@ set -euo pipefail
 
 SITE=/home/forge/pulpframe.com
 cd "$SITE"
-git pull origin "$FORGE_SITE_BRANCH"
+git pull origin main
 
 # Node 22 or newer (the droplet's; CI uses 24, and both build it), and the pnpm
 # version package.json names, through Corepack.
