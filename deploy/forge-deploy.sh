@@ -55,14 +55,15 @@ $ACTIVATE_RELEASE()
 # The sync service, from the new release (port 3920, data in ~/pulpframe-sync-data).
 pm2 delete pulpframe-sync > /dev/null 2>&1 || true
 pm2 start apps/sync/ecosystem.config.cjs
+up=0
 for i in $(seq 1 20); do
-  if curl -fsS http://127.0.0.1:3920/sync/health > /dev/null 2>&1; then
-    pm2 save
-    echo "Sync service: running"
-    exit 0
-  fi
+  if curl -fsS http://127.0.0.1:3920/sync/health > /dev/null 2>&1; then up=1; break; fi
   sleep 0.5
 done
-pm2 logs pulpframe-sync --lines 30 --nostream || true
-echo "The site is live, but the sync service didn't answer. pm2 keeps trying it."
-exit 1
+if [ "$up" != 1 ]; then
+  pm2 logs pulpframe-sync --lines 30 --nostream || true
+  echo "The site is live, but the sync service didn't answer. pm2 keeps trying it."
+  false
+fi
+pm2 save
+echo "Sync service: running"
