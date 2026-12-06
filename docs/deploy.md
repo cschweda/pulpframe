@@ -10,14 +10,14 @@ Files used here:
 - `scripts/csp.mjs`: adds the Content Security Policy to every page after the build.
 - `deploy/preview.mjs`: serves a build locally the way Nginx will, for checking one first.
 
-You'll need the droplet's **public IPv4 address**. It's on the server's page in Forge, or in DigitalOcean under Droplets. It's written `203.0.113.10` below; use yours.
+The droplet's public IPv4 address is **68.183.96.208**.
 
 ## 1. DNS at DNSimple
 
 1. Sign in at [dnsimple.com](https://dnsimple.com). Open **Domains → pulpframe.com → DNS**, then **Manage records** (the zone, not the registration).
 2. **Add record → A**:
    - Name: leave **blank** (the bare domain, pulpframe.com).
-   - Content: `203.0.113.10`.
+   - Content: `68.183.96.208`.
    - TTL: **5 minutes** for now, so a mistake is quick to fix. Raise it to 1 hour once the site works.
 3. **Add record → CNAME**:
    - Name: `www`.
@@ -35,27 +35,13 @@ You'll need the droplet's **public IPv4 address**. It's on the server's page in 
 The same from the command line, after `dnsimple auth login` (it asks for an API token from dnsimple.com/user):
 
 ```bash
-dnsimple records create pulpframe.com --type A --name "" --content 203.0.113.10 --ttl 300
+dnsimple records create pulpframe.com --type A --name "" --content 68.183.96.208 --ttl 300
 dnsimple records create pulpframe.com --type CNAME --name www --content pulpframe.com --ttl 300
 ```
 
-## 2. Node on the droplet
+## 2. Node on the droplet: nothing to do
 
-The build needs **Node 24 or newer**. In Forge, open the server's **SSH** (or `ssh forge@203.0.113.10` from the Mac) and check:
-
-```bash
-node -v
-```
-
-If it's older than v24, install Node 24. The `sudo` password is the one Forge showed when it provisioned the server; it's also in Forge's emails.
-
-```bash
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt-get install -y nodejs
-node -v    # v24.x
-```
-
-pnpm comes through Corepack, which ships with Node 24, so there's nothing else to install.
+The droplet has Node 22.23 and Corepack (checked 6 December 2026), which build PulpFrame as they are; a test build under Node 22.23.4 matched. **Don't upgrade Node for this:** it's shared with the droplet's other sites (w1913.com, utenat.com, audio.tirunculus.com, pictures.metaincognita.com), and their builds use it too. The deploy script stops with a clear message if Node is ever older than 22.
 
 ## 3. The site in Forge
 
@@ -67,7 +53,7 @@ pnpm comes through Corepack, which ships with Node 24, so there's nothing else t
    - **Web directory:** `/current`. The deploy script builds each release in its own folder and points `current` at it.
    - **Repository:** GitHub, `cschweda/pulpframe`, branch `main`.
    - Turn **off** "Install Composer dependencies" if it's offered.
-   - Create the site. Forge clones the repository into `/home/forge/pulpframe.com`.
+   - Create the site. Forge clones the repository into `/home/forge/pulpframe.com`, next to the other sites' folders; nothing of theirs changes.
 3. **Deploy script:** Site → **Deployments** → **Deploy script**. Replace everything there with the contents of `deploy/forge-deploy.sh`, and save.
 4. **Headers file (once, over SSH):** do this before the Nginx step, because Forge checks the Nginx settings when you save them, and they refer to this file.
 

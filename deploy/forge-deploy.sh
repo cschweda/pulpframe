@@ -10,8 +10,9 @@ SITE=/home/forge/pulpframe.com
 cd "$SITE"
 git pull origin "$FORGE_SITE_BRANCH"
 
-# Node 24 (the version CI uses), and the pnpm version package.json names, through Corepack.
-node -e 'if (+process.versions.node.split(".")[0] < 24) { console.error("PulpFrame needs Node 24 or newer; this server has " + process.version); process.exit(1) }'
+# Node 22 or newer (the droplet's; CI uses 24, and both build it), and the pnpm
+# version package.json names, through Corepack.
+node -e 'if (+process.versions.node.split(".")[0] < 22) { console.error("PulpFrame needs Node 22 or newer; this server has " + process.version); process.exit(1) }'
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 corepack pnpm install --frozen-lockfile
 corepack pnpm generate
