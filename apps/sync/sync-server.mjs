@@ -38,7 +38,8 @@ export const DEFAULTS = {
   maxTotal: 4 * 1024 ** 3,
   requestsPerMinute: 120, // per address
   newIdsPerHour: 10, // per address (an IPv6 address counts by its /64 network)
-  newIdsPerHourTotal: 300, // from all addresses together
+  newIdsPerHourNetwork: 30, // per network: an IPv4 /24, an IPv6 /48 (one home or office allocation)
+  newIdsPerHourTotal: 3000, // from everyone together: a backstop, logged when reached, not the limit normally met
   maxAddresses: 100_000, // addresses the rate limits remember at once
   expireDays: 400,
   minFreeBytes: 1024 ** 3, // below this the health check says degraded, and new blobs are refused
@@ -89,6 +90,8 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
   // --- Rate limits, per address, in memory (a restart forgives everyone).
   const buckets = new Map() // address key -> { tokens, at, newIds: [times] }
   let newIdsTotal = [] // times of new IDs from everyone, this past hour
+  const networks = new Map() // network key -> times of new IDs from it, this past hour
+  let warned = 0
   function bucket(addr) {
     const key = addressKey(addr)
     let b = buckets.get(key)
@@ -257,7 +260,16 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
           b.newIds = b.newIds.filter(x => t - x < 3600_000)
           newIdsTotal = newIdsTotal.filter(x => t - x < 3600_000)
           if (b.newIds.length >= opt.newIdsPerHour) return refuse(res, 429, 'too many new sync codes from here; try again later', { ...cors, 'Retry-After': '3600' })
-          if (newIdsTotal.length >= opt.newIdsPerHourTotal) return refuse(res, 429, 'too many new sync codes right now; try again later', { ...cors, 'Retry-After': '3600' })
+          const net = networkKey(clientAddress(req))
+          const netIds = (networks.get(net) ?? []).filter(x => t - x < 3600_000)
+          if (netIds.length >= opt.newIdsPerHourNetwork) return refuse(res, 429, 'too many new sync codes from your network; try again later', { ...cors, 'Retry-After': '3600' })
+          if (newIdsTotal.length >= opt.newIdsPerHourTotal) {
+            if (t - warned > 3600_000) { warned = t; console.warn(`sync: ${opt.newIdsPerHourTotal} new sync codes in an hour; new ones refused until it passes`) }
+            return refuse(res, 429, 'too many new sync codes right now; try again later', { ...cors, 'Retry-After': '3600' })
+          }
+          networks.delete(net)
+          if (networks.size >= opt.maxAddresses) networks.delete(networks.keys().next().value)
+          networks.set(net, netIds)
           if (sizes.size >= opt.maxBlobs || (free !== null && free < opt.minFreeBytes)) return refuse(res, 507, 'the sync service is full', cors)
         }
         const before = sizes.get(id)
@@ -266,7 +278,7 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
         // Reserve: counted now, given back if the write fails.
         total += grow
         sizes.set(id, body.length)
-        if (!current) { b.newIds.push(t); newIdsTotal.push(t) }
+        if (!current) { b.newIds.push(t); newIdsTotal.push(t); networks.get(networkKey(clientAddress(req)))?.push(t) }
         const tmp = `${pathOf(id)}.${randomUUID()}.tmp`
         try {
           await mkdir(join(data, id.slice(0, 2)), { recursive: true })
@@ -317,6 +329,13 @@ export function addressKey(addr) {
   const t = tail ? tail.split(':') : []
   const groups = a.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h
   return `${groups.slice(0, 4).map(g => (parseInt(g, 16) || 0).toString(16)).join(':')}::/64`
+}
+
+/** The wider network an address belongs to: an IPv4 /24, an IPv6 /48. */
+export function networkKey(addr) {
+  const k = addressKey(addr)
+  if (k.endsWith('::/64')) return `${k.split(':').slice(0, 3).join(':')}::/48`
+  return `${k.split('.').slice(0, 3).join('.')}.0/24`
 }
 
 function uptimeText(ms) {

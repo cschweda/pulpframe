@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 // @ts-expect-error plain JavaScript, no types
-import { addressKey, createSyncServer } from './sync-server.mjs'
+import { addressKey, createSyncServer, networkKey } from './sync-server.mjs'
 
 const ID = 'a'.repeat(64)
 const ID2 = 'b'.repeat(64)
@@ -89,18 +89,18 @@ describe('sync service', () => {
   })
 
   it('caps hold when many saves arrive at once (security review)', async () => {
-    const { put } = await start({ maxBlobs: 3, newIdsPerHour: 100 })
+    const { put } = await start({ maxBlobs: 3, newIdsPerHour: 100, newIdsPerHourNetwork: 100 })
     const ids = Array.from({ length: 12 }, (_, i) => i.toString(16).padStart(64, '0'))
     const results = await Promise.all(ids.map(id => put(id, blob(), { 'If-None-Match': '*' })))
     expect(results.filter(r => r.status === 201)).toHaveLength(3)
 
-    const bytes = await start({ maxTotal: 300, newIdsPerHour: 100 })
+    const bytes = await start({ maxTotal: 300, newIdsPerHour: 100, newIdsPerHourNetwork: 100 })
     const many = await Promise.all(ids.map(id => bytes.put(id, blob(1, 100), { 'If-None-Match': '*' })))
     expect(many.filter(r => r.status === 201)).toHaveLength(2) // 104 bytes each: two fit under 300
   })
 
   it('limits new sync codes from everyone together, and the health check too (security review)', async () => {
-    const all = await start({ newIdsPerHour: 100, newIdsPerHourTotal: 2 })
+    const all = await start({ newIdsPerHour: 100, newIdsPerHourNetwork: 100, newIdsPerHourTotal: 2 })
     const made = []
     for (const c of ['1', '2', '3']) made.push((await all.put(c.repeat(64), blob(), { 'If-None-Match': '*' })).status)
     expect(made).toEqual([201, 201, 429])
@@ -108,6 +108,16 @@ describe('sync service', () => {
     const h = await start({ requestsPerMinute: 3 })
     const codes = await Promise.all(Array.from({ length: 5 }, () => h.req('/sync/health')))
     expect(codes.map(r => r.status).filter(s => s === 429)).toHaveLength(2)
+  })
+
+  it('limits new sync codes per network, so one network can’t use up everyone’s (security review)', async () => {
+    const net = await start({ newIdsPerHour: 100, newIdsPerHourNetwork: 2, newIdsPerHourTotal: 1000 })
+    const made = []
+    for (const c of ['1', '2', '3']) made.push((await net.put(c.repeat(64), blob(), { 'If-None-Match': '*' })).status)
+    expect(made).toEqual([201, 201, 429])
+    expect(networkKey('203.0.113.9')).toBe('203.0.113.0/24')
+    expect(networkKey('2001:db8:1:2:aaaa::1')).toBe('2001:db8:1::/48')
+    expect(networkKey('2001:db8:1:ffff::1')).toBe('2001:db8:1::/48')
   })
 
   it('counts an IPv6 address by its /64 network (security review)', () => {
