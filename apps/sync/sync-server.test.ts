@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 // @ts-expect-error plain JavaScript, no types
 import { addressKey, createSyncServer, networkKey } from './sync-server.mjs'
@@ -13,13 +13,15 @@ const blob = (fill = 1, size = 64) => Buffer.concat([Buffer.from('PFS1'), Buffer
 
 let cleanup: (() => void)[] = []
 afterEach(() => { for (const f of cleanup.splice(0)) f() })
+/** The networks' hash key, which the service keeps next to its data folder. */
+const keyOf = (data: string) => join(dirname(data), `.${basename(data)}.key`)
 
 async function start(opts: Record<string, unknown> = {}) {
   const data = mkdtempSync(join(tmpdir(), 'pf-sync-'))
   const svc = await createSyncServer({ data, ...opts })
   await new Promise<void>(r => svc.server.listen(0, '127.0.0.1', r))
   const base = `http://127.0.0.1:${(svc.server.address() as AddressInfo).port}`
-  cleanup.push(() => { svc.server.close(); rmSync(data, { recursive: true, force: true }) })
+  cleanup.push(() => { svc.server.close(); rmSync(data, { recursive: true, force: true }); rmSync(keyOf(data), { force: true }) })
   const req = (path: string, init: RequestInit = {}) => fetch(base + path, init)
   const put = (id: string, body: Buffer, headers: Record<string, string>) => req(`/sync/v1/blob/${id}`, { method: 'PUT', body, headers })
   const port = (svc.server.address() as AddressInfo).port
@@ -280,10 +282,33 @@ describe('sync service', () => {
     writeFileSync(join(data, '.probe-1234'), 'ok')
     writeFileSync(join(data, 'state.json.1234.tmp'), '{')
     const svc = await createSyncServer({ data })
-    cleanup.push(() => svc.server.close())
+    cleanup.push(() => { svc.server.close(); rmSync(keyOf(data), { force: true }) })
     expect(readdirSync(join(data, 'aa'))).toEqual([])
     expect(existsSync(join(data, '.probe-1234'))).toBe(false)
     expect(existsSync(join(data, 'state.json.1234.tmp'))).toBe(false)
+  })
+
+  it('writes no networks to disk, only their keyed hashes, and hashes an older state.json (audit 2 follow-up)', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'pf-sync-'))
+    cleanup.push(() => { rmSync(data, { recursive: true, force: true }); rmSync(keyOf(data), { force: true }) })
+    // A state.json from 0.2.0's first release, with a real network in it.
+    mkdirSync(join(data, 'cc'))
+    writeFileSync(join(data, 'cc', 'c'.repeat(64)), blob(1))
+    writeFileSync(join(data, 'state.json'), JSON.stringify({ owners: { ['c'.repeat(64)]: '192.0.2.0/24' }, networks: { '192.0.2.0/24': [Date.now()] }, newIdsTotal: [] }))
+    const svc = await createSyncServer({ data, maxBytesPerNetwork: 100 })
+    await new Promise<void>(r => svc.server.listen(0, '127.0.0.1', r))
+    cleanup.push(() => svc.server.close())
+    const base = `http://127.0.0.1:${(svc.server.address() as AddressInfo).port}`
+    const put = (id: string, ip: string) => fetch(`${base}/sync/v1/blob/${id}`, { method: 'PUT', body: blob(2), headers: { 'X-Real-IP': ip, 'If-None-Match': '*' } })
+    expect((await put(ID, '203.0.113.9')).status).toBe(201)
+    await svc.flushState()
+    const state = readFileSync(join(data, 'state.json'), 'utf8')
+    expect(state).not.toMatch(/203\.0\.113|192\.0\.2|\//)
+    // The key is outside the data folder, readable by the service alone.
+    expect(existsSync(keyOf(data))).toBe(true)
+    expect(statSync(keyOf(data)).mode & 0o077).toBe(0)
+    // The old blob is still charged to its network: a second one from there goes over its share.
+    expect((await put(ID2, '192.0.2.77')).status).toBe(507)
   })
 
   it('answers 413 to an oversized chunked body, rather than dropping the connection (audit 2, S7)', async () => {

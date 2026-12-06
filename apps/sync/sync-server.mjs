@@ -19,15 +19,17 @@
  * memory at once, and caps on the number of blobs and their total size, with
  * room kept back so a full service still takes saves from existing IDs. Blobs
  * nobody has saved for 400 days are removed. Nothing about a request is logged
- * but its outcome counts; the limits' state (no addresses, only network keys)
- * is kept in state.json so a restart doesn't forgive anyone.
+ * but its outcome counts; the limits' state is kept in state.json so a restart
+ * doesn't forgive anyone. state.json holds no addresses, not even networks:
+ * each network is written as a keyed hash, whose key lives outside the data
+ * folder, so a copy of the data alone can't say where anyone synced from.
  *
  * No dependencies: Node's http, fs and crypto.
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 export const VERSION = '0.2.0'
 /** A sealed blob starts with these bytes (packages/store/src/sync.ts). */
@@ -59,11 +61,24 @@ export const DEFAULTS = {
 /**
  * The service, not yet listening. `data` is the folder blobs live in.
  * `trustProxy`: take the client's address from X-Real-IP (set by Nginx) when the
- * request comes from this machine.
+ * request comes from this machine. `keyFile`: the key for the networks'
+ * hashes, made on first start; by default next to the data folder, not in it.
  */
-export async function createSyncServer({ data, trustProxy = true, now = () => Date.now(), ...limits } = {}) {
+export async function createSyncServer({ data, trustProxy = true, now = () => Date.now(), keyFile, ...limits } = {}) {
   const opt = { ...DEFAULTS, ...limits }
   await mkdir(data, { recursive: true })
+
+  // --- Networks are known only by a keyed hash (red/blue audit 2, follow-up review).
+  const keyPath = keyFile ?? join(dirname(data), `.${basename(data)}.key`)
+  let netSecret = await readFile(keyPath).catch(() => null)
+  if (!netSecret || netSecret.length < 32) {
+    netSecret = randomBytes(32)
+    await writeFile(keyPath, netSecret, { mode: 0o600 })
+  }
+  /** A network's stand-in: what the limits count by, in memory and in state.json. */
+  const netId = net => createHmac('sha256', netSecret).update(net).digest('hex').slice(0, 32)
+  /** state.json from before this: real networks (they contain a '/') become their hash. */
+  const pseudonymous = k => k.includes('/') ? netId(k) : k
   const started = now()
   const counts = { reads: 0, writes: 0, conflicts: 0, deletes: 0, refused: 0 }
 
@@ -101,7 +116,7 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
   // --- Each network's share: blobs are charged to the network that first saved them.
   const statePath = join(data, 'state.json')
   const saved = await readFile(statePath, 'utf8').then(JSON.parse).catch(() => ({}))
-  const owners = new Map(Object.entries(saved.owners ?? {}).filter(([id, net]) => sizes.has(id) && typeof net === 'string'))
+  const owners = new Map(Object.entries(saved.owners ?? {}).filter(([id, net]) => sizes.has(id) && typeof net === 'string').map(([id, net]) => [id, pseudonymous(net)]))
   const netUse = new Map() // network key -> { bytes, blobs }
   const use = net => netUse.get(net) ?? netUse.set(net, { bytes: 0, blobs: 0 }).get(net)
   for (const [id, net] of owners) { const u = use(net); u.bytes += sizes.get(id); u.blobs++ }
@@ -126,7 +141,7 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
   const buckets = new Map() // address key -> { tokens, at, newIds: [times] }
   const netBuckets = new Map() // network key -> { tokens, at }
   let newIdsTotal = (saved.newIdsTotal ?? []).filter(x => typeof x === 'number') // times of new IDs from everyone, this past hour
-  const networks = new Map(Object.entries(saved.networks ?? {}).filter(([, v]) => Array.isArray(v))) // network key -> times of new IDs from it, this past hour
+  const networks = new Map(Object.entries(saved.networks ?? {}).filter(([, v]) => Array.isArray(v)).map(([n, v]) => [pseudonymous(n), v])) // network key -> times of new IDs from it, this past hour
   let warned = 0
   function take(map, key, rate) {
     let b = map.get(key)
@@ -297,7 +312,7 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
       // counting happen together, so saves arriving at once can't all pass
       // a cap that only one of them fits under.
       const t = now()
-      const net = networkKey(clientAddress(req))
+      const net = netId(networkKey(clientAddress(req)))
       const owner = exists ? owners.get(id) : net
       if (free !== null && free - grow < opt.minFreeBytes) return refuse(res, 507, 'the sync service is full', cors)
       if (!exists) {
@@ -363,7 +378,7 @@ export async function createSyncServer({ data, trustProxy = true, now = () => Da
 
     const addr = clientAddress(req)
     const b = take(buckets, addressKey(addr), opt.requestsPerMinute)
-    const nb = take(netBuckets, networkKey(addr), opt.requestsPerMinuteNetwork)
+    const nb = take(netBuckets, netId(networkKey(addr)), opt.requestsPerMinuteNetwork)
     if (b.tokens < 1 || nb.tokens < 1) return refuse(res, 429, 'too many requests; try again in a minute', { ...cors, 'Retry-After': '60', Connection: 'close' })
     b.tokens -= 1
     nb.tokens -= 1

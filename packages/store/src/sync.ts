@@ -248,11 +248,28 @@ async function request(fetcher: typeof fetch, url: string, init: RequestInit, ti
   return {
     res,
     body: async () => {
-      const declared = Number(res.headers.get('content-length'))
-      if (declared > MAX_SEALED) throw new SyncError('what’s stored is too big to be PulpFrame sync data')
-      try { return new Uint8Array(await res.arrayBuffer()) } catch {
+      const tooBig = () => new SyncError('what’s stored is too big to be PulpFrame sync data')
+      if (Number(res.headers.get('content-length')) > MAX_SEALED) throw tooBig()
+      // Counted as it arrives: a missing or false Content-Length can't make it read more.
+      const chunks: Uint8Array[] = []
+      let size = 0
+      try {
+        const reader = res.body?.getReader()
+        while (reader) {
+          const { done, value } = await reader.read()
+          if (done) break
+          size += value.length
+          if (size > MAX_SEALED) { await reader.cancel().catch(() => {}); throw tooBig() }
+          chunks.push(value)
+        }
+      } catch (e) {
+        if (e instanceof SyncError) throw e
         throw new SyncError(signal.aborted ? 'the sync service didn’t answer in time' : 'the sync service’s answer was cut off')
       }
+      const out = new Uint8Array(size)
+      let at = 0
+      for (const c of chunks) { out.set(c, at); at += c.length }
+      return out
     },
   }
 }

@@ -50,7 +50,7 @@ for i in $(seq 1 20); do
   sleep 0.5
 done
 kill $TRIAL_PID 2>/dev/null || true
-rm -rf "$TRIAL"
+rm -rf "$TRIAL" "$(dirname "$TRIAL")/.$(basename "$TRIAL").key"
 if [ "$ok" != 1 ]; then echo "The sync service in this release didn't start; the site is unchanged."; exit 1; fi
 
 $ACTIVATE_RELEASE()

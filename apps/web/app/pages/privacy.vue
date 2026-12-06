@@ -25,6 +25,7 @@ useHead({ title: 'Privacy · PulpFrame' })
           <li><strong>Where:</strong> on PulpFrame's server, hosted by DigitalOcean.</li>
           <li><strong>For how long:</strong> until you choose <strong>Delete synced progress…</strong> in Settings, which deletes it at once. A copy that hasn't changed for 400 days is deleted too; if any of your computers still syncs, it simply saves its progress again.</li>
           <li><strong>Addresses:</strong> to limit abuse, the sync service remembers the internet addresses it hears from, in memory only, for about an hour. They're never written down.</li>
+          <li><strong>Networks:</strong> so that no one network can take all the space, each stored copy is counted against the network it was first saved from (a block of 256 or more addresses, not yours). On disk that network is written only as a scrambled code made with a secret key kept apart from the data, and it's deleted along with the copy.</li>
         </ul>
         <p>Anyone with your sync code can read and change your synced progress, so keep it to yourself.</p>
       </section>

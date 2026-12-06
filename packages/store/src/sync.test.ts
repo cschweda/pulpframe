@@ -45,7 +45,7 @@ async function service() {
   const data = mkdtempSync(join(tmpdir(), 'pf-sync-'))
   const svc = await createSyncServer({ data })
   await new Promise<void>(r => svc.server.listen(0, '127.0.0.1', r))
-  cleanup.push(() => { svc.server.close(); rmSync(data, { recursive: true, force: true }) })
+  cleanup.push(() => { svc.server.close(); rmSync(data, { recursive: true, force: true }); rmSync(`${data.replace(/[^/]+$/, '')}.${data.split('/').pop()}.key`, { force: true }) })
   return { base: `http://127.0.0.1:${(svc.server.address() as AddressInfo).port}/sync/v1/`, data }
 }
 
@@ -187,7 +187,16 @@ describe('red/blue audit 2: the sync client', () => {
     expect(await page(laptop, F('x'))).toMatchObject({ finished: 0 })
   })
 
-  it('gives up on a service that never answers (C6)', async () => {
+  it('stops reading an answer past the limit, whatever its Content-Length says (C1, follow-up review)', async () => {
+    let pulled = 0
+    const endless: typeof fetch = async () => new Response(new ReadableStream({
+      pull(c) { pulled += 1 << 20; c.enqueue(new Uint8Array(1 << 20)) },
+    }), { status: 200, headers: { ETag: '"x"' } })
+    await expect(syncOnce(await fresh(), makeSyncCode(), 'http://x/sync/v1/', endless)).rejects.toThrow(/too big/)
+    expect(pulled).toBeLessThan(MAX_SEALED + (3 << 20))
+  })
+
+    it('gives up on a service that never answers (C6)', async () => {
     const hang: typeof fetch = (_u, init) => new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' }))))
     const t = Date.now()
     await expect(syncOnce(await fresh(), makeSyncCode(), 'http://x/sync/v1/', { fetcher: hang, timeoutMs: 200 })).rejects.toThrow(/didn’t answer in time/)

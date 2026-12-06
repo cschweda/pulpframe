@@ -121,7 +121,7 @@ Newest first. Each audit has two sides: a red team that attacks the app as it st
 
 <!-- Newest first. A new audit goes above this one as <details open>; take "open" off the one below it, so only the newest is expanded. -->
 <details open>
-<summary><strong>6 December 2026: red/blue audit 2, of sync, the website and the new features</strong> (38 findings: 36 fixed, 2 partly accepted)</summary>
+<summary><strong>6 December 2026: red/blue audit 2, of sync, the website and the new features</strong> (39 findings: 37 fixed, 2 partly accepted)</summary>
 
 Four attackers went after what was new since the first audit:
 - **the sync service:** its storage, limits and HTTP handling;
@@ -140,6 +140,7 @@ They ran every attack against the real code (the service and client under the un
 | S3 | The free-space floor was checked only for new blobs, so updates could fill the disk. | Medium | Any write that grows a blob checks the floor. |
 | S4 | Expiry could delete a blob that had just been updated: the age was read outside the lock. | Medium | The age is read again inside the lock. |
 | S5 | A crash mid-write left `.tmp` files behind for ever. | Low | Left-over temporary files are removed at start-up. |
+| S8 | *Found by an automated review after the fixes:* `state.json` linked each sync ID to the network it was first saved from. The client also trusted `Content-Length`, so an answer without one was read whole before its size was checked. | Medium | Networks are written only as keyed hashes, with the key kept outside the data folder; an older `state.json` is hashed when it's loaded. The client counts the bytes as they arrive and stops past 4 MB. |
 | S6 | Anyone who knows a sync ID can replay an older copy, or delete it. | Low | Partly accepted. The ID is a hash of the code and never appears in a link. The web server no longer logs it, and the client now refuses a replayed copy (C7). |
 | S7 | A chunked upload over the size limit got no 413: the connection was cut. | Low | The rest of the body is read and dropped, so the refusal arrives. Refusals close the connection. |
 
