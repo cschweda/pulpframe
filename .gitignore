@@ -16,4 +16,4 @@ fixtures/demo/
 
 # Forge deploys (deploy/forge-deploy.sh)
 /releases/
-/current
+/live

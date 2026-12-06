@@ -2,7 +2,7 @@
 # Paste this in whole. Forge runs it in the site's folder, /home/forge/pulpframe.com.
 #
 # It builds the static site into a new release folder, then switches the
-# `current` link to it in one step, so visitors never see a half-built site,
+# `live` link to it in one step, so visitors never see a half-built site,
 # and a failed build leaves the live site as it was. The last 3 releases are kept.
 set -euo pipefail
 
@@ -21,8 +21,8 @@ node scripts/csp.mjs apps/web/.output/public
 RELEASE="$SITE/releases/$(date +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD)"
 mkdir -p "$SITE/releases"
 cp -a apps/web/.output/public "$RELEASE"
-ln -sfn "$RELEASE" "$SITE/current.tmp"
-mv -Tf "$SITE/current.tmp" "$SITE/current"   # the switch: atomic
+ln -sfn "$RELEASE" "$SITE/live.tmp"
+mv -Tf "$SITE/live.tmp" "$SITE/live"   # the switch: atomic
 
 # Keep the newest 3 releases.
 ls -1dt "$SITE"/releases/*/ | tail -n +4 | xargs -r rm -rf
