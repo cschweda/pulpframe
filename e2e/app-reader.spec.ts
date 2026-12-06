@@ -129,6 +129,26 @@ test('page view: the wheel zooms and never turns; drag moves; 0 and turning go b
   await page.keyboard.press('ArrowRight')
   await expect(position).toHaveText('Page 2 of 11')
   await expect(page.getByTestId('page-zoom-reset')).toHaveCount(0)
+
+  // A page nobody has moved yet zooms with its top in view, wherever the pointer is.
+  await expect(img).toHaveJSProperty('complete', true)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.9)
+  await page.mouse.wheel(0, -600)
+  await page.mouse.wheel(0, -600)
+  await expect.poll(() => stage.evaluate(el => el.scrollHeight > el.clientHeight * 2)).toBe(true)
+  expect(await stage.evaluate(el => el.scrollTop)).toBe(0)
+
+  // Once it's been moved, zooming stays where the page is.
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.8)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 5 })
+  await page.mouse.up()
+  const top = await stage.evaluate(el => el.scrollTop)
+  expect(top).toBeGreaterThan(0)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.9)
+  await page.mouse.wheel(0, -300)
+  await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBeGreaterThan(top)
+  await expect(position).toHaveText('Page 2 of 11')
 })
 
 /** Phase 5: right to left (manga). Every control turns toward its own edge, and the choice is kept per comic. */

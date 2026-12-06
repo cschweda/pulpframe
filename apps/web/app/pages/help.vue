@@ -93,7 +93,7 @@ const gridKeys = [
         <h2 id="reading-h">Reading</h2>
         <ul>
           <li>Turn pages with the arrow keys, the buttons at the bottom, or by clicking the left or right part of the page.</li>
-          <li>The mouse wheel zooms, at the pointer; it never turns the page. So do <kbd>+</kbd> and <kbd>−</kbd>, the zoom buttons at the bottom, and a trackpad pinch. The bottom bar shows the zoom, where 100% is the fit size. It works the same on one page or two side by side.</li>
+          <li>The mouse wheel zooms, at the pointer; it never turns the page. The first zoom on a new page keeps its top in view, where reading starts; once you've moved the page, zoom stays where you are. So do <kbd>+</kbd> and <kbd>−</kbd>, the zoom buttons at the bottom, and a trackpad pinch. The bottom bar shows the zoom, where 100% is the fit size. It works the same on one page or two side by side.</li>
           <li>Drag to move around a zoomed page; <kbd>0</kbd> goes back to the fit size. Turning the page goes back to it too.</li>
           <li><strong>Fit</strong> sizes the page to the screen, to its width, to its height, or at 100%.</li>
           <li><strong>Two pages</strong> shows pages side by side. The cover, and wide pages (a spread scanned as one image), are shown alone.</li>

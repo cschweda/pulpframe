@@ -67,6 +67,13 @@ const zoom = ref(1)
 /** The shown pages' widths at zoom 1, measured when zooming starts. */
 let baseWidths: number[] = []
 const ZOOM_MIN = 0.25, ZOOM_MAX = 8
+/**
+ * Whether the reader has moved this page (dragged it, scrolled it). Until then,
+ * zooming keeps the top of the page at the top, where reading starts; after,
+ * it zooms where the page is. Each page turn starts untouched again.
+ */
+let moved = false
+function markMoved() { moved = true }
 function pageEls(): HTMLElement[] {
   return [...stage.value?.querySelectorAll<HTMLElement>('[data-testid=page-image], canvas[role=img]') ?? []]
 }
@@ -82,7 +89,7 @@ function zoomPage(factor: number, x?: number, y?: number) {
   const px = x ?? el.clientWidth / 2, py = y ?? el.clientHeight / 2
   const cx = el.scrollLeft + px, cy = el.scrollTop + py
   zoom.value = Math.abs(next - 1) < 0.02 ? 1 : next
-  void nextTick(() => el.scrollTo({ left: cx * f - px, top: cy * f - py }))
+  void nextTick(() => el.scrollTo({ left: cx * f - px, top: moved ? cy * f - py : 0 }))
 }
 function resetZoom() {
   zoom.value = 1
@@ -227,6 +234,7 @@ async function goTo(i: number, announceIt = true) {
   at.value = target
   shown.value = show
   zoom.value = 1
+  moved = false
   stage.value?.scrollTo({ top: 0, left: 0 })
   if (announceIt) {
     cat.announce(show.length === 2 ? `Pages ${show[0]! + 1} and ${show[1]! + 1} of ${n.value}` : `Page ${target + 1} of ${n.value}`)
@@ -289,6 +297,8 @@ function onKey(e: KeyboardEvent) {
   // Letter, number and symbol keys only when the reader wants them (WCAG 2.1.4).
   if (e.key.length === 1 && e.key !== ' ' && !settings.reader.value.letterKeys) return
   const scrolls = settings.reader.value.fit === 'width' || settings.reader.value.fit === 'actual'
+  // Keys that scroll the page move it (a page turn starts the next one untouched).
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === ' ') moved = true
   switch (e.key) {
     // Arrows (and H, L) point the way the page goes; Page Up and Page Down mean back and on.
     case 'ArrowRight': case 'l': e.preventDefault(); void right(); break
@@ -343,6 +353,7 @@ function onStagePointerMove(e: PointerEvent) {
   const dx = e.clientX - pan.x, dy = e.clientY - pan.y
   if (!dragged && Math.hypot(dx, dy) < 4) return
   dragged = true
+  moved = true
   stage.value!.scrollTo({ left: pan.left - dx, top: pan.top - dy })
 }
 function onStagePointerUp(e: PointerEvent) {
@@ -490,7 +501,7 @@ function pick(i: number) {
       </div>
       <div
         v-else ref="stage" class="h-full overflow-auto" :class="[background, zoom !== 1 && 'cursor-grab']" data-testid="stage"
-        @click="onStageClick" @wheel="onWheel"
+        @click="onStageClick" @wheel="onWheel" @touchmove.passive="markMoved"
         @pointerdown="onStagePointerDown" @pointermove="onStagePointerMove" @pointerup="onStagePointerUp" @pointercancel="onStagePointerUp"
       >
         <div class="flex" :class="[innerClass, rtl && 'flex-row-reverse']">
