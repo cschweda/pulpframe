@@ -1,3 +1,4 @@
+import type { RangeFile } from '@pulpframe/core'
 import type { CollectionItem } from './collection'
 import type { ArchiveKind } from './sniff'
 
@@ -35,7 +36,7 @@ export interface OpenedComic {
     how: 'slice' | 'unpacked' | 'reused' | 'images'
     ms: number
     /** The comic's bytes, so the page can hand them to pdf.js. */
-    source: Blob
+    source: Blob | RangeFile
   }
 }
 

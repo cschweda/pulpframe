@@ -9,6 +9,7 @@
  * updates and FlateDecode (with PNG predictors). Anything it doesn't
  * understand makes a page fall back to rendering with pdf.js, never an error.
  */
+import type { RangeFile } from '@pulpframe/core'
 
 type PdfValue = number | boolean | null | string | PdfName | PdfRef | PdfValue[] | PdfDict
 export class PdfName { constructor(readonly name: string) {} }
@@ -50,7 +51,7 @@ class Source {
   bytesRead = 0
   private cache = new Map<number, Uint8Array>()
   private static BLOCK = 64 << 10
-  constructor(readonly blob: Blob) {}
+  constructor(readonly blob: Blob | RangeFile) {}
   get size() { return this.blob.size }
 
   /** Bytes [start, start+len), read in cached 64 KB blocks. */
@@ -605,7 +606,7 @@ async function planPage(doc: PdfDoc, page: PageNode, index: number): Promise<Pdf
 }
 
 /** Classify every page. Throws only if the file isn't a readable PDF at all. */
-export async function planPdf(file: Blob): Promise<PdfPlan> {
+export async function planPdf(file: Blob | RangeFile): Promise<PdfPlan> {
   const src = new Source(file)
   const doc = new PdfDoc(src)
   await doc.load()

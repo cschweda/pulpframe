@@ -16,6 +16,7 @@ const contents = [
   { id: 'keys', title: 'Keyboard shortcuts' },
   { id: 'backups', title: 'Backups and moving to another browser' },
   { id: 'browsers', title: 'Browsers and offline use' },
+  { id: 'desktop', title: 'The desktop app' },
   { id: 'privacy', title: 'Privacy' },
   { id: 'accessibility', title: 'Accessibility' },
 ]
@@ -80,7 +81,7 @@ const editorKeys = [
           <li>Moved or renamed a file? PulpFrame recognizes a comic by its content, not its name, so your progress and panel corrections follow it.</li>
           <li>A file that can't be read (damaged, or not really a comic) is listed after the scan with the reason. The rest of the library still works.</li>
         </ul>
-        <p>Chrome and Edge remember your folders. After the browser restarts they may ask for your OK again: one <strong>Reconnect libraries</strong> click covers them all.</p>
+        <p>Chrome and Edge remember your folders. After the browser restarts they may ask for your OK again: one <strong>Reconnect libraries</strong> click covers them all. The desktop app never needs to ask.</p>
       </section>
 
       <section id="browsing" aria-labelledby="browsing-h" class="help-section">
@@ -167,9 +168,21 @@ const editorKeys = [
         </ul>
       </section>
 
+      <section id="desktop" aria-labelledby="desktop-h" class="help-section">
+        <h2 id="desktop-h">The desktop app</h2>
+        <p>PulpFrame also comes as an app for macOS, Windows and Linux. It's the same reader with the same features, and it works in a few ways a browser can't:</p>
+        <ul>
+          <li>It remembers your folders by their place on disk, so it never asks to reconnect or to pick a folder again.</li>
+          <li>A library on a drive that isn't plugged in says so. Plug the drive in and choose <strong>Look again</strong>; your place is kept.</li>
+          <li>Your catalog, progress and corrections are kept in the app's own data folder, not in a browser. A backup from the app can be restored in a browser, and the other way round.</li>
+          <li>Saving a backup or panel maps asks where to put the file.</li>
+        </ul>
+        <p>The installers aren't signed yet. On a Mac, the first time, right-click (or Control-click) the app and choose <strong>Open</strong>. On Windows, choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+      </section>
+
       <section id="privacy" aria-labelledby="privacy-h" class="help-section">
         <h2 id="privacy-h">Privacy</h2>
-        <p>Your comics never leave your computer: PulpFrame reads them in the browser, straight from your disk, and never changes them. There's no account. Your progress and settings are stored in this browser only.</p>
+        <p>Your comics never leave your computer: PulpFrame reads them straight from your disk and never changes them. There's no account. Your progress and settings are stored on this computer only: in this browser, or in the desktop app's data folder.</p>
       </section>
 
       <section id="accessibility" aria-labelledby="accessibility-h" class="help-section">

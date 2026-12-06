@@ -7,7 +7,7 @@
  */
 import type { KeyValue } from './http-source'
 import {
-  formatFromName, isIgnored, isImageName,
+  comicsInDir, isIgnored, isImageName,
   type AccessState, type FileEntry, type LibraryRef, type LibrarySource, type WalkProgress,
 } from './library-source'
 
@@ -109,26 +109,8 @@ export class SessionSource implements LibrarySource {
     const dirs = [...byDir.keys()].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))
     for (const dir of dirs) {
       progress.currentDir = dir || '/'
-      const images: File[] = []
-      for (const [rel, file] of byDir.get(dir)!) {
-        progress.filesSeen++
-        const format = formatFromName(file.name)
-        if (format) {
-          progress.comicsFound++
-          yield { relPath: rel, name: file.name, format, size: file.size, mtime: file.lastModified }
-        } else if (isImageName(file.name)) {
-          images.push(file)
-        }
-      }
-      if (images.length >= 2 && dir) {
-        progress.comicsFound++
-        yield {
-          relPath: dir, name: dir.split('/').at(-1)!, format: 'images',
-          size: images.reduce((n, f) => n + f.size, 0),
-          mtime: Math.max(...images.map(f => f.lastModified)),
-          imageCount: images.length,
-        }
-      }
+      const list = byDir.get(dir)!.map(([rel, f]) => ({ rel, name: f.name, size: f.size, mtime: f.lastModified }))
+      yield* comicsInDir(dir, list, progress)
       onProgress?.({ ...progress })
     }
   }

@@ -8,6 +8,8 @@ defineProps<{ title: string }>()
 const cat = useCatalog()
 
 const toReconnect = computed(() => cat.libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === 'fsa'))
+/** The desktop app: libraries whose folder isn't there (an unplugged drive, a moved folder). */
+const missing = computed(() => cat.libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === 'native'))
 /** Firefox and Safari: libraries whose folder hasn't been picked on this visit. */
 const toPick = computed(() => cat.libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === 'session'))
 const scanText = computed(() => {
@@ -53,6 +55,14 @@ const scanPercent = computed(() => {
           The browser needs your OK to read {{ toReconnect.length === 1 ? `“${toReconnect[0]!.ref.name}”` : `${toReconnect.length} libraries` }} again.
         </p>
         <UButton @click="cat.reconnect()">Reconnect libraries</UButton>
+      </div>
+      <div v-if="missing.length" class="flex flex-wrap items-center gap-3 border-b border-default bg-elevated px-4 py-3" data-testid="missing-banner">
+        <UIcon name="i-lucide-folder-x" class="size-5" />
+        <p class="flex-1">
+          {{ missing.length === 1 ? `The folder for “${missing[0]!.ref.name}” isn’t there` : `${missing.length} libraries’ folders aren’t there` }}<template v-if="missing.length === 1 && cat.folderPaths.value.get(missing[0]!.ref.id)"> ({{ cat.folderPaths.value.get(missing[0]!.ref.id) }})</template>.
+          If it’s on a drive, plug the drive in. Your progress is kept.
+        </p>
+        <UButton @click="cat.reconnect()">Look again</UButton>
       </div>
       <div v-if="toPick.length" class="flex flex-wrap items-center gap-3 border-b border-default bg-elevated px-4 py-3" data-testid="pick-again-banner">
         <UIcon name="i-lucide-folder-lock" class="size-5" />

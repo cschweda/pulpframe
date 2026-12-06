@@ -11,7 +11,7 @@ PulpFrame is a free, open-source comic book library and reader that runs entirel
 - **Formats:** CBZ, CBR, CB7, PDF and folders of images.
 - **Frame view that remembers.** Panels are detected once, cached, and can be corrected by hand.
 
-> **Status:** In development. Phases 0–2 (spike, web MVP, frame view) are done; Phase 3 (polish and reach) is under way. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. A desktop app built from the same code comes later.
+> **Status:** In development. Phases 0–3 (spike, web MVP, frame view, polish and reach) are done; Phase 4 (the desktop app) is under way. Works in current desktop Chrome, Edge, Firefox and Safari. Chrome and Edge remember your folders between visits; Firefox and Safari ask you to pick them again each visit. The desktop app (macOS, Windows, Linux) is built from the same code and remembers folders by their place on disk.
 
 ## How it's hosted
 
@@ -28,7 +28,7 @@ The droplet also runs a few small services around the reader:
 
 - **Using PulpFrame:** the Help page in the app (`/help`): libraries, reading, frame view, fixing panels, keyboard shortcuts, backups, browsers, privacy. It works offline and matches the version you run.
 - [Design document](docs/design.md)
-- Plans and results: [Phase 0](docs/phase0-results.md), [Phase 1](docs/phase1-plan.md), [Phase 2](docs/phase2-plan.md), [Phase 3](docs/phase3-plan.md)
+- Plans and results: [Phase 0](docs/phase0-results.md), [Phase 1](docs/phase1-plan.md), [Phase 2](docs/phase2-plan.md), [Phase 3](docs/phase3-plan.md), [Phase 4](docs/phase4-plan.md)
 - [Accessibility: the WCAG 2.2 AA audit](docs/accessibility.md)
 - [Claude Code kickoff prompt — Phase 0 spike](docs/kickoff-prompt.md)
 
@@ -53,6 +53,19 @@ pnpm test:pwa                          # offline tests against the production bu
 ```
 
 Your own copyrighted test comics go in `local-comics/`, which git ignores.
+
+### The desktop app
+
+`apps/desktop` is a [Tauri 2](https://tauri.app) shell around the same web app. Besides the above it needs Rust (`rustup`), and on Linux the WebKitGTK libraries listed in Tauri's prerequisites.
+
+```bash
+pnpm --filter @pulpframe/desktop tauri dev     # the app, with the web dev server
+pnpm --filter @pulpframe/desktop tauri build   # the app and installers for this system
+node scripts/desktop-self-test.mjs             # run the built app on a folder of test comics
+(cd apps/desktop/src-tauri && cargo test)      # the Rust side's tests
+```
+
+GitHub Actions builds the installers for macOS, Windows and Linux and runs the self-test on each (`.github/workflows/desktop.yml`). A `v*` tag puts them on a draft release. They aren't code-signed yet: on a Mac, right-click the app and choose **Open** the first time; on Windows, choose **More info**, then **Run anyway**.
 
 ## Branding
 

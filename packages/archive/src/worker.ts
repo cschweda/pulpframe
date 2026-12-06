@@ -4,6 +4,7 @@
  * main thread. CBZ pages are read on demand (random access); RAR and 7z pages
  * are listed at once, then extracted in one background pass into the page cache.
  */
+import { type ComicFile, RangeFile, isRangeFile, reviveFile, toBlob } from '@pulpframe/core'
 import { libarchiveWasm, type LibarchiveWasm } from 'libarchive-wasm'
 import wasmUrl from 'libarchive-wasm/dist/libarchive.wasm?url'
 import { findCollection, pagesInFolder, type CollectionItem } from './collection'
@@ -33,7 +34,7 @@ interface Collection {
   items: CollectionItem[]
   entries: Array<{ path: string, size: number }>
 }
-interface PdfComic { kind: 'pdf', file: File, pages: PageRef[], slices: Map<number, { offset: number, length: number, icc?: Uint8Array }> }
+interface PdfComic { kind: 'pdf', file: ComicFile, pages: PageRef[], slices: Map<number, { offset: number, length: number, icc?: Uint8Array }> }
 interface LibComic {
   kind: 'lib'
   pages: PageRef[]
@@ -65,7 +66,7 @@ const yieldToMessages = () => new Promise<void>(r => {
   ch.port2.postMessage(null)
 })
 
-async function open(file: File): Promise<Opened> {
+async function open(file: ComicFile): Promise<Opened> {
   const t0 = performance.now()
   const kind = await sniffFile(file)
   const sniffMs = performance.now() - t0
@@ -174,7 +175,9 @@ async function openItem(id: string, path: string): Promise<Opened> {
   }
   const ms = performance.now() - t0
   // A File again (no copy), so the comic opens exactly like one picked from disk.
-  const file = new File([blob], item.name, { lastModified: col.zip.mtime(path) })
+  const file: ComicFile = isRangeFile(blob)
+    ? new RangeFile(blob.url, item.name, blob.size, col.zip.mtime(path), '', blob.start)
+    : new File([blob], item.name, { lastModified: col.zip.mtime(path) })
   const opened = await open(file)
   if (opened.kind === 'collection') return opened
   return { ...opened, nested: { collection: col.name, path, how, ms, source: file } }
@@ -235,13 +238,14 @@ async function page(id: string, index: number): Promise<PageResult> {
     if (!slice) throw new Error(`Page ${index + 1} needs rendering`)
     // The JPEG's own bytes, straight from the file: nothing decoded or copied.
     const end = slice.offset + slice.length
-    let blob = comic.file.slice(slice.offset, end, 'image/jpeg')
+    // A desktop file (RangeFile) is read now; a File slice stays lazy.
+    let blob = await toBlob(comic.file.slice(slice.offset, end, 'image/jpeg'), 'image/jpeg')
     if (slice.icc) {
       // Its profile is in the PDF: add it in front, keeping the image data as a file slice.
       const head = new Uint8Array(await comic.file.slice(slice.offset, Math.min(end, slice.offset + JPEG_HEAD_BYTES)).arrayBuffer())
       const fixed = withIcc(head, slice.icc)
       if (!fixed) throw new Error(`Page ${index + 1}: could not read the JPEG header`)
-      blob = new Blob([...fixed.parts as Uint8Array<ArrayBuffer>[], comic.file.slice(slice.offset + fixed.restFrom, end)], { type: 'image/jpeg' })
+      blob = new Blob([...fixed.parts as Uint8Array<ArrayBuffer>[], await toBlob(comic.file.slice(slice.offset + fixed.restFrom, end))], { type: 'image/jpeg' })
     }
     return { blob, ms: performance.now() - t0, from: 'pdf-jpeg', waited: false }
   }
@@ -283,7 +287,7 @@ async function thumbnail(page: Blob, width: number): Promise<Blob | null> {
 }
 
 /** For a library scan: page names, ComicInfo.xml and a cover, with nothing opened for reading or cached. */
-async function inspect(input: File | File[], thumbWidth: number): Promise<InspectResult> {
+async function inspect(input: ComicFile | ComicFile[], thumbWidth: number): Promise<InspectResult> {
   const t0 = performance.now()
   const done = async (kind: InspectResult['kind'], pageNames: string[], comicInfo: string | null, first: Blob | null): Promise<InspectResult> =>
     ({ kind, pageNames, comicInfo, cover: first ? await thumbnail(first, thumbWidth) : null, ms: performance.now() - t0 })
@@ -292,7 +296,7 @@ async function inspect(input: File | File[], thumbWidth: number): Promise<Inspec
     // A folder of page images.
     const pages = orderPages(input.map(f => ({ path: f.name, file: f })))
     const info = input.find(f => f.name.toLowerCase() === 'comicinfo.xml')
-    return done('images', pages.map(p => p.path), info ? await info.text() : null, pages[0]?.file ?? null)
+    return done('images', pages.map(p => p.path), info ? await info.text() : null, pages[0] ? await toBlob(pages[0].file) : null)
   }
   const file = input
   const kind = await sniffFile(file)
@@ -301,7 +305,7 @@ async function inspect(input: File | File[], thumbWidth: number): Promise<Inspec
     const plan = await planPdf(file)
     if (!plan.pages.length) throw new Error('This PDF has no pages')
     const p0 = plan.pages[0]!
-    const first = p0.kind === 'jpeg' ? file.slice(p0.offset!, p0.offset! + p0.length!, 'image/jpeg') : null
+    const first = p0.kind === 'jpeg' ? await toBlob(file.slice(p0.offset!, p0.offset! + p0.length!, 'image/jpeg'), 'image/jpeg') : null
     return done('pdf', plan.pages.map(p => `page ${p.index + 1}`), null, first)
   }
   if (kind === 'zip') {
@@ -350,6 +354,9 @@ async function close(id: string) {
 
 self.onmessage = async (ev: MessageEvent<Request & { reqId: number }>) => {
   const { reqId, ...req } = ev.data
+  // A desktop file arrives as plain data: make it a RangeFile again.
+  if (req.op === 'open') req.file = reviveFile(req.file)
+  if (req.op === 'inspect') req.file = Array.isArray(req.file) ? req.file.map(f => reviveFile(f)) : reviveFile(req.file)
   try {
     let result: unknown
     switch (req.op) {

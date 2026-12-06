@@ -1,5 +1,6 @@
 import { MAX_PAGE_BYTES } from './memory-archive'
-import { BlobReader, BlobWriter, ZipReader, configure, type Entry, type FileEntry } from '@zip.js/zip.js'
+import { BlobReader, BlobWriter, Reader, ZipReader, configure, type Entry, type FileEntry } from '@zip.js/zip.js'
+import { type RangeFile, isRangeFile } from '@pulpframe/core'
 
 // Our own worker already keeps this off the main thread; zip.js's workers would
 // add a second hop. Native DecompressionStream does the inflating.
@@ -10,12 +11,24 @@ configure({ useWebWorkers: false })
  * read (BlobReader slices the File), so a page costs the same whatever the
  * archive's size and no extraction cache is needed.
  */
+/** zip.js reading a desktop file (RangeFile) one range at a time. */
+class RangeReader extends Reader<RangeFile> {
+  constructor(private file: RangeFile) {
+    super(file)
+    this.size = file.size
+  }
+
+  override async readUint8Array(offset: number, length: number): Promise<Uint8Array> {
+    return this.file.slice(offset, offset + length).bytes()
+  }
+}
+
 export class ZipArchive {
-  private reader: ZipReader<Blob>
+  private reader: ZipReader<unknown>
   private byPath = new Map<string, FileEntry>()
 
-  constructor(readonly file: Blob) {
-    this.reader = new ZipReader(new BlobReader(file))
+  constructor(readonly file: Blob | RangeFile) {
+    this.reader = new ZipReader(isRangeFile(file) ? new RangeReader(file) : new BlobReader(file))
   }
 
   /** Modification time of an entry (ms), for cache keys of comics inside a collection. */
@@ -28,7 +41,7 @@ export class ZipArchive {
    * nothing is copied and random access still works. Null when the entry is
    * compressed (use `extract`).
    */
-  async slice(path: string): Promise<Blob | null> {
+  async slice(path: string): Promise<Blob | RangeFile | null> {
     const e = this.entry(path)
     if (e.compressionMethod !== 0 || e.compressedSize !== e.uncompressedSize) return null
     // The data starts after the local header, whose name and extra lengths can differ from the central directory's.

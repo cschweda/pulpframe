@@ -42,6 +42,8 @@ const limit = computed({
 const cache = ref<CacheInfo | null>(null)
 const usage = ref<{ used: number, quota: number } | null>(null)
 const pwa = useNuxtApp().$pwa
+/** The desktop app keeps its data in its own folder: no browser storage to ask about, and nothing to install. */
+const desktop = isDesktop()
 /** Whether a service worker holds the app (it serves this page). */
 const offline = ref(false)
 onMounted(async () => {
@@ -101,7 +103,7 @@ watch(cat.version, countMaps, { immediate: true })
 async function exportMaps() {
   const s = cat.store()
   if (!s) return
-  cat.download(new Blob([await exportPanelMaps(s)], { type: 'application/json' }), `pulpframe-panel-maps-${new Date().toISOString().slice(0, 10)}.json`)
+  if (!await cat.download(new Blob([await exportPanelMaps(s)], { type: 'application/json' }), `pulpframe-panel-maps-${new Date().toISOString().slice(0, 10)}.json`)) return
   say(`Saved ${mapCount.value?.all ?? 0} page maps.`)
 }
 async function importMaps(e: Event) {
@@ -130,7 +132,7 @@ async function exportBackup() {
   busy.value = true
   try {
     const blob = await cat.exportBackup()
-    cat.download(blob, `pulpframe-backup-${new Date().toISOString().slice(0, 10)}.sqlite3`)
+    if (!await cat.download(blob, `pulpframe-backup-${new Date().toISOString().slice(0, 10)}.sqlite3`)) return
     say(`Backup saved (${size(blob.size)}).`)
   } catch (e) {
     say(`The backup failed: ${(e as Error).message}`)
@@ -154,7 +156,9 @@ async function restore() {
     await cat.importBackup(f)
     await settings.reload()
     usePanelMaps().forget()
-    say('Backup restored. Libraries whose folders this browser hasn’t been given yet ask to reconnect.')
+    say(cat.folderMode() === 'desktop'
+      ? 'Backup restored. Your reading progress and panel corrections are back for every comic in your libraries here.'
+      : 'Backup restored. Libraries whose folders this browser hasn’t been given yet ask to reconnect.')
   } catch (e) {
     say(`That file couldn’t be restored: ${(e as Error).message}`)
   } finally {
@@ -194,7 +198,10 @@ async function restore() {
 
       <section aria-labelledby="storage-heading" class="space-y-4">
         <h2 id="storage-heading" class="text-lg font-semibold">Storage</h2>
-        <p v-if="usage" class="text-sm text-muted" data-testid="usage">
+        <p v-if="desktop" class="text-sm text-muted" data-testid="usage">
+          Your catalog, progress and panel corrections are kept in PulpFrame’s own data folder on this computer. Your comic files stay where they are.
+        </p>
+        <p v-else-if="usage" class="text-sm text-muted" data-testid="usage">
           PulpFrame uses {{ size(usage.used) }} of this browser’s storage. Your comic files stay where they are and aren’t counted.
         </p>
         <UFormField label="Page cache limit" description="RAR and 7z comics are unpacked once and kept here; the ones read longest ago go first.">
@@ -204,7 +211,7 @@ async function restore() {
             <UButton color="neutral" variant="outline" icon="i-lucide-eraser" :disabled="!cache?.comics" @click="clearCache">Clear the cache</UButton>
           </div>
         </UFormField>
-        <div class="flex flex-wrap items-center gap-3">
+        <div v-if="!desktop" class="flex flex-wrap items-center gap-3">
           <UButton v-if="!persisted" color="neutral" variant="outline" icon="i-lucide-shield-check" data-testid="persist" @click="keepData">Keep my data</UButton>
           <p class="text-sm text-muted">
             <template v-if="persisted">The browser has agreed to keep PulpFrame’s data.</template>
@@ -213,7 +220,7 @@ async function restore() {
         </div>
       </section>
 
-      <section aria-labelledby="offline-heading" class="space-y-4">
+      <section v-if="!desktop" aria-labelledby="offline-heading" class="space-y-4">
         <h2 id="offline-heading" class="text-lg font-semibold">Offline</h2>
         <p class="text-sm text-muted" data-testid="offline-state">
           <template v-if="offline">PulpFrame works without a network connection in this browser. Your comics are read from your own disk; the demo library needs the network.</template>

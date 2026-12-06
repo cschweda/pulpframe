@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { type ComicFile, toBlob } from '@pulpframe/core'
 /**
  * The full-page reader (design.md §7.1): original page bytes in <img>
  * (pdf.js only for PDF pages that aren't a single image), fit modes, single
@@ -31,7 +32,7 @@ useHead({ title: () => `${name.value || 'Reading'} · PulpFrame` })
 // The open comic: pages of an archive (via the worker) or an image folder's files.
 let comicId: string | null = null
 const pages = shallowRef<PageRef[]>([])
-let folderFiles: File[] = []
+let folderFiles: ComicFile[] = []
 const n = computed(() => pages.value.length)
 
 const at = ref(0)
@@ -114,7 +115,7 @@ function pageBlob(i: number): Promise<Blob | null> {
   if (!b) {
     const p = pages.value[i]
     b = !p ? Promise.resolve(null)
-      : folderFiles.length ? Promise.resolve(folderFiles[i]!)
+      : folderFiles.length ? toBlob(folderFiles[i]!, p.type)
         : p.render ? Promise.resolve(null) // drawn by pdf.js
           : cat.reader().page(comicId!, i).then(r => r.blob)
     b = b.catch(() => null)
@@ -293,7 +294,7 @@ async function exportComicMaps(): Promise<number> {
   const s = cat.store()
   const fp = issue.value?.fingerprint
   if (!s || !fp) throw new Error('The local database isn\'t open')
-  cat.download(new Blob([await exportPanelMaps(s, fp)], { type: 'application/json' }), `${name.value.replace(/[\\/:*?"<>|]/g, '')} panels.json`)
+  await cat.download(new Blob([await exportPanelMaps(s, fp)], { type: 'application/json' }), `${name.value.replace(/[\\/:*?"<>|]/g, '')} panels.json`)
   return (await listPanelMaps(s, fp)).length
 }
 
@@ -568,8 +569,9 @@ function pick(i: number) {
       <div v-else-if="state === 'needs-access'" class="grid h-full place-items-center p-6 text-center">
         <div>
           <p v-if="lib?.kind === 'session'">This browser forgets folders between visits. Pick “{{ lib?.name }}” again to read this comic; your place is kept.</p>
+          <p v-else-if="lib?.kind === 'native'">The folder for “{{ lib?.name }}” isn’t there. If it’s on a drive, plug the drive in; your place is kept.</p>
           <p v-else>The browser needs your OK to read “{{ lib?.name }}” again.</p>
-          <UButton class="mt-3" @click="reconnect">{{ lib?.kind === 'session' ? `Pick “${lib.name}” again` : 'Reconnect libraries' }}</UButton>
+          <UButton class="mt-3" @click="reconnect">{{ lib?.kind === 'session' ? `Pick “${lib.name}” again` : lib?.kind === 'native' ? 'Look again' : 'Reconnect libraries' }}</UButton>
         </div>
       </div>
       <div v-else-if="state === 'error'" class="grid h-full place-items-center p-6 text-center" role="alert">

@@ -9,12 +9,14 @@
  * and so a change of size can never collide with an equal hash.
  */
 
+import type { RangeFile } from './range-file'
+
 export const FINGERPRINT_EDGE = 64 * 1024
 
 const hex = (buf: ArrayBuffer, bytes: number) =>
   [...new Uint8Array(buf, 0, bytes)].map(b => b.toString(16).padStart(2, '0')).join('')
 
-export async function fingerprint(file: Blob): Promise<string> {
+export async function fingerprint(file: Blob | RangeFile): Promise<string> {
   const size = file.size
   const parts: BlobPart[] = []
   const len = new DataView(new ArrayBuffer(8))

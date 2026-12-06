@@ -5,6 +5,7 @@
 import { PdfRenderer, type RenderResult } from './pdf-render'
 import type { CacheInfo, InspectResult, PageResult, Request, Responses, WorkerMessage } from './protocol'
 import type { ExtractProgress, Opened } from './types'
+import type { ComicFile } from '@pulpframe/core'
 
 export type { CacheInfo, InspectResult, PageResult } from './protocol'
 export type { RenderResult } from './pdf-render'
@@ -12,7 +13,10 @@ export type { RenderResult } from './pdf-render'
 export interface ComicReaderOptions {
   /** Where the app serves pdf.js's wasm/, cmaps/ and standard_fonts/ folders. */
   pdfAssetsBase?: string
-  /** Paint PDF pages in pdf.js's renderer worker (default). false paints on the main thread, for comparison. */
+  /**
+   * Paint PDF pages in pdf.js's renderer worker (the default, except in WebKit).
+   * false paints on the main thread.
+   */
   pdfWorkerRendering?: boolean
 }
 
@@ -39,19 +43,29 @@ export function canShowJpegXl(): Promise<boolean> {
   return jxlSupport
 }
 
+/**
+ * Safari and the desktop app on macOS and Linux (WebKit). There pdf.js's
+ * renderer worker draws one page, then hangs the page on the next ones (seen
+ * in Playwright's WebKit and in the macOS 27 webview, pdf.js 6.5), so PDF pages are painted on the main
+ * thread instead: slower for big pages, but they appear.
+ */
+export function isWebKit(ua = globalThis.navigator?.userAgent ?? ''): boolean {
+  return /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)
+}
+
 export class ComicReader {
   private worker: Worker
   private nextId = 1
   private pending = new Map<number, { resolve: (v: unknown) => void, reject: (e: Error) => void }>()
   private listeners = new Set<(p: ExtractProgress) => void>()
-  private files = new Map<string, Blob>()
+  private files = new Map<string, Blob | ComicFile>()
   private pdfs = new Map<string, PdfRenderer>()
   private pdfAssetsBase: string
   private pdfWorkerRendering: boolean
 
   constructor(options: ComicReaderOptions = {}) {
     this.pdfAssetsBase = options.pdfAssetsBase ?? '/pdfjs/'
-    this.pdfWorkerRendering = options.pdfWorkerRendering ?? true
+    this.pdfWorkerRendering = options.pdfWorkerRendering ?? !isWebKit()
     this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'archive' })
     this.worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
       const m = ev.data
@@ -73,7 +87,7 @@ export class ComicReader {
   }
 
   /** Open a comic, or a collection (a ZIP of comics) to browse with `openItem`. */
-  async open(file: File): Promise<Opened> {
+  async open(file: ComicFile): Promise<Opened> {
     const c = await this.call({ op: 'open', file })
     if (c.kind !== 'collection') this.files.set(c.id, file)
     return c
@@ -89,7 +103,7 @@ export class ComicReader {
   page(id: string, index: number): Promise<PageResult> { return this.call({ op: 'page', id, index }) }
 
   /** For a library scan: page names, ComicInfo.xml and a cover thumbnail, caching nothing. A folder of images is passed as its files. */
-  inspect(file: File | File[], thumbWidth = 320): Promise<InspectResult> { return this.call({ op: 'inspect', file, thumbWidth }) }
+  inspect(file: ComicFile | ComicFile[], thumbWidth = 320): Promise<InspectResult> { return this.call({ op: 'inspect', file, thumbWidth }) }
 
   /** Draw a PDF page marked `render` into a fresh canvas (see PdfRenderer.render). */
   renderPdfPage(id: string, index: number, canvas: HTMLCanvasElement, cssWidth: number): Promise<RenderResult> {

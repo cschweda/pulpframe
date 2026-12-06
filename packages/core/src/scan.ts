@@ -11,6 +11,7 @@
  */
 import { relinkFingerprint, type Store } from '@pulpframe/store'
 import { type CatalogFile, fingerprint, matchRescan, pageNamesKey } from './fingerprint'
+import type { ComicFile } from './range-file'
 import { issueMetadata, parseComicInfo } from './metadata'
 
 /** A comic file (or folder of images) found by the walk. */
@@ -61,9 +62,9 @@ export interface ScanDeps {
   store: Store
   entries: AsyncIterable<ScanEntry>
   /** The comic's bytes: one file, or a folder's images. */
-  open: (entry: ScanEntry) => Promise<File | File[]>
-  inspect: (file: File | File[], entry: ScanEntry) => Promise<Inspected>
-  fingerprint?: (file: File | File[]) => Promise<string>
+  open: (entry: ScanEntry) => Promise<ComicFile | ComicFile[]>
+  inspect: (file: ComicFile | ComicFile[], entry: ScanEntry) => Promise<Inspected>
+  fingerprint?: (file: ComicFile | ComicFile[]) => Promise<string>
   onProgress?: (p: ScanProgress) => void
   /** How many comics are read at once. */
   concurrency?: number
@@ -73,7 +74,7 @@ export interface ScanDeps {
 interface Row { id: number, rel_path: string, size: number, mtime: number, fingerprint: string | null, pages_key: string | null }
 
 /** A folder of images: its page names and sizes, plus the first image's fingerprint. */
-export async function fingerprintFiles(files: File[]): Promise<string> {
+export async function fingerprintFiles(files: ComicFile[]): Promise<string> {
   const sorted = [...files].sort((a, b) => (a.name < b.name ? -1 : 1))
   const list = sorted.map(f => `${f.name}\t${f.size}`).join('\n')
   const first = sorted[0] ? await fingerprint(sorted[0]) : ''
@@ -82,7 +83,7 @@ export async function fingerprintFiles(files: File[]): Promise<string> {
   return `fpd-${sorted.reduce((n, f) => n + f.size, 0)}-${hash}`
 }
 
-const defaultFingerprint = (f: File | File[]) => Array.isArray(f) ? fingerprintFiles(f) : fingerprint(f)
+const defaultFingerprint = (f: ComicFile | ComicFile[]) => Array.isArray(f) ? fingerprintFiles(f) : fingerprint(f)
 
 /** Run `fn` over `items`, `n` at a time. */
 async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>) {
@@ -117,7 +118,7 @@ export async function scanLibrary(deps: ScanDeps, library: ScanLibrary): Promise
 
   // 2. Fingerprint what changed (a few KB of each file).
   const fps = new Map<string, string>()
-  const files = new Map<string, File | File[]>()
+  const files = new Map<string, ComicFile | ComicFile[]>()
   let done = 0
   await pool(changed, deps.concurrency ?? 3, async (entry) => {
     progress({ phase: 'checking', found: result.found, done, total: changed.length, current: entry.relPath })

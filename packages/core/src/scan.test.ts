@@ -39,7 +39,7 @@ function depsFor(store: Store, folder: Folder, opened: string[] = []) {
     store,
     entries: (async function* () { yield* entries })(),
     open: async (e: ScanEntry) => new File([folder[e.relPath]!.bytes], e.name),
-    inspect: async (_f: File | File[], e: ScanEntry): Promise<Inspected> => {
+    inspect: async (_f: unknown, e: ScanEntry): Promise<Inspected> => {
       opened.push(e.relPath)
       const f = folder[e.relPath]!
       if (f.pages.length === 0) throw new Error('No pages (images) found in this archive')

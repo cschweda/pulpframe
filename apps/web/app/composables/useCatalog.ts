@@ -1,12 +1,13 @@
 /**
  * The app's catalog: the local database (one owning tab, design.md §12),
  * the libraries (FsaSource, §6), the shared archive reader, and scanning.
- * One instance for the whole app.
+ * One instance for the whole app. In the desktop app (Phase 4) the database
+ * is TauriStore and folders are NativeSource; nothing else changes.
  */
 import { ComicReader } from '@pulpframe/archive/client'
 import { type ScanProgress, type ScanResult, scanLibrary } from '@pulpframe/core'
-import { type AccessState, FsaSource, HttpSource, type LibraryRef, type LibrarySource, SessionSource, pickFolderWithInput, supportsFolderPicker } from '@pulpframe/sources'
-import { OpfsStore, type Ownership, TabLock } from '@pulpframe/store'
+import { type AccessState, FsaSource, HttpSource, type LibraryRef, type LibrarySource, NativeSource, SessionSource, pickFolderWithInput, supportsFolderPicker } from '@pulpframe/sources'
+import { OpfsStore, type Ownership, type QueuedStore, TabLock, TauriStore } from '@pulpframe/store'
 
 export interface LibraryView {
   ref: LibraryRef
@@ -31,28 +32,36 @@ const version = ref(0)
 /** Short messages for the polite live region. */
 const announcement = ref('')
 
-let store: OpfsStore | null = null
+let store: QueuedStore | null = null
 let lock: TabLock | null = null
 let reader: ComicReader | null = null
 const fsa = new FsaSource()
 let session: SessionSource | null = null
 let http: HttpSource | null = null
+/** The desktop app's folders (Phase 4), set when it starts. */
+let native: NativeSource | null = null
+/** The desktop app: each library's folder on disk, to show where it is. */
+const folderPaths = ref(new Map<string, string>())
 /** Firefox and Safari: folders picked for this visit only (design.md §6). */
 function sessionSource(): SessionSource {
   return (session ??= new SessionSource(pickFolderWithInput, localStorage))
 }
-/** How this browser picks folders: kept (Chrome, Edge) or for this visit (Firefox, Safari). */
-const folderMode = (): 'kept' | 'session' => supportsFolderPicker() ? 'kept' : 'session'
+/** How folders are picked: kept (Chrome, Edge), for this visit (Firefox, Safari), or on disk (the desktop app). */
+const folderMode = (): 'kept' | 'session' | 'desktop' => isDesktop() ? 'desktop' : supportsFolderPicker() ? 'kept' : 'session'
 function folderSource(): LibrarySource {
-  return folderMode() === 'kept' ? fsa : sessionSource()
+  const mode = folderMode()
+  return mode === 'desktop' ? native! : mode === 'kept' ? fsa : sessionSource()
 }
 /** The read-only libraries served over HTTP (the demo). */
 function httpSource(): HttpSource {
-  return (http ??= new HttpSource(new URL(useRuntimeConfig().public.demoUrl as string, location.href).href, localStorage))
+  // The desktop app has no server of its own: its demo comes from the website.
+  const config = useRuntimeConfig().public
+  const url = isDesktop() ? config.desktopDemoUrl as string : config.demoUrl as string
+  return (http ??= new HttpSource(new URL(url, location.href).href, localStorage))
 }
 /** The source that reads a library: folders on disk, or files over HTTP. */
 function sourceFor(ref: LibraryRef): LibrarySource {
-  return ref.kind === 'http' ? httpSource() : ref.kind === 'session' ? sessionSource() : fsa
+  return ref.kind === 'http' ? httpSource() : ref.kind === 'session' ? sessionSource() : ref.kind === 'native' ? native! : fsa
 }
 let started: Promise<void> | null = null
 
@@ -63,7 +72,10 @@ function announce(text: string) {
 }
 
 async function refreshLibraries() {
-  const refs = [...supportsFolderPicker() ? await fsa.list() : [], ...await sessionSource().list(), ...await httpSource().list()]
+  const refs = native
+    ? [...await native.list(), ...await httpSource().list()]
+    : [...supportsFolderPicker() ? await fsa.list() : [], ...await sessionSource().list(), ...await httpSource().list()]
+  if (native) folderPaths.value = await native.paths()
   const counts = store ? await store.query<{ library_id: string, n: number, last: string | null }>(`
     SELECT l.id AS library_id, count(i.id) AS n, l.last_scanned_at AS last FROM library l LEFT JOIN issue i ON i.library_id = l.id GROUP BY l.id`) : []
   const byId = new Map(counts.map(c => [c.library_id, c]))
@@ -77,6 +89,7 @@ async function refreshLibraries() {
 
 function start(): Promise<void> {
   started ??= (async () => {
+    if (isDesktop()) return startDesktop()
     if (typeof navigator.storage?.getDirectory !== 'function' || !('locks' in navigator) || typeof Worker === 'undefined') { db.value = 'unsupported'; return }
     lock = new TabLock({
       onAcquired: async () => {
@@ -98,11 +111,27 @@ function start(): Promise<void> {
   return started
 }
 
+/** The desktop app: native SQLite and folders, one window (no tab lock). */
+async function startDesktop() {
+  try {
+    const d = await useDesktop()
+    native = new NativeSource(d.native)
+    store = (await TauriStore.open(d.invoke)).store
+  } catch (e) {
+    db.value = 'error'
+    dbError.value = (e as Error).message ?? String(e)
+    return
+  }
+  await refreshLibraries()
+  db.value = 'owner'
+  version.value++
+}
+
 function getReader(): ComicReader {
   return (reader ??= new ComicReader())
 }
 
-function need(): OpfsStore {
+function need(): QueuedStore {
   if (!store) throw new Error('The local database is not open in this tab')
   return store
 }
@@ -181,13 +210,15 @@ async function removeLibrary(ref: LibraryRef) {
   announce(`${ref.name} removed from PulpFrame. Its files are untouched.`)
 }
 
-/** One click for every library that needs permission again (design.md §6). */
+/** One click for every library that needs permission again (design.md §6). In the desktop app: look for missing folders again. */
 async function reconnect() {
-  const waiting = libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === 'fsa').map(l => l.ref)
-  const granted = await fsa.reconnect(waiting)
+  const kind = native ? 'native' : 'fsa'
+  const waiting = libraries.value.filter(l => l.access !== 'granted' && l.ref.kind === kind).map(l => l.ref)
+  const granted = await (native ?? fsa).reconnect(waiting)
   await refreshLibraries()
   version.value++
-  announce(granted.length === waiting.length ? 'Libraries reconnected.' : `${granted.length} of ${waiting.length} libraries reconnected.`)
+  if (native) announce(granted.length === waiting.length ? 'The folders are back.' : `${waiting.length - granted.length} ${waiting.length - granted.length === 1 ? 'folder is' : 'folders are'} still missing.`)
+  else announce(granted.length === waiting.length ? 'Libraries reconnected.' : `${granted.length} of ${waiting.length} libraries reconnected.`)
 }
 
 /**
@@ -217,13 +248,15 @@ async function importBackup(file: Blob) {
   version.value++
 }
 
-/** Download a file the app made (a backup, panel maps). */
-function download(blob: Blob, name: string) {
+/** Download a file the app made (a backup, panel maps). The desktop app asks where to save it. */
+async function download(blob: Blob, name: string): Promise<boolean> {
+  if (isDesktop()) return (await useDesktop()).save(blob, name)
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = name
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  return true
 }
 
 async function takeOver() {
@@ -234,7 +267,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    folderMode, start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
+    folderMode, folderPaths: readonly(folderPaths), start, scan, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
     store: () => store,
     sourceFor,
     reader: getReader,

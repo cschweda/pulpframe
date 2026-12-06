@@ -19,6 +19,7 @@
     "@pulpframe/panels": "workspace:*",
     "@pulpframe/sources": "workspace:*",
     "@pulpframe/store": "workspace:*",
+    "@tauri-apps/api": "^2.13.0",
     "nuxt": "^4.7.1",
     "tailwindcss": "^4.3.5"
   },

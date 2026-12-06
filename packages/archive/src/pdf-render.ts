@@ -7,6 +7,7 @@
  * pdf.js needs its wasm decoders (JPEG 2000, JBIG2), CMaps and standard fonts
  * served as static files; `assetsBase` is where the app serves them.
  */
+import type { RangeFile } from '@pulpframe/core'
 import { GlobalWorkerOptions, PDFDataRangeTransport, getDocument, type PDFDocumentProxy } from 'pdfjs-dist'
 import rendererSrc from 'pdfjs-dist/build/pdf.renderer.min.mjs?url'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -15,7 +16,7 @@ GlobalWorkerOptions.workerSrc = workerSrc
 GlobalWorkerOptions.rendererSrc = rendererSrc
 
 class FileRangeTransport extends PDFDataRangeTransport {
-  constructor(private file: Blob) {
+  constructor(private file: Blob | RangeFile) {
     super(file.size, new Uint8Array(0))
   }
 
@@ -34,7 +35,7 @@ export class PdfRenderer {
   private doc: Promise<PDFDocumentProxy>
   private task: ReturnType<typeof getDocument>
 
-  constructor(file: Blob, assetsBase: string, workerRendering = true) {
+  constructor(file: Blob | RangeFile, assetsBase: string, workerRendering = true) {
     this.task = getDocument({
       disableWorkerRendering: !workerRendering,
       range: new FileRangeTransport(file),

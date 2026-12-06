@@ -69,7 +69,7 @@ const crumbs = computed(() => folder.value ? folder.value.split('/').map((name, 
 
 onMounted(() => {
   // ?pdf-main-thread compares pdf.js painting on the main thread with its renderer worker.
-  reader = new ComicReader({ pdfWorkerRendering: !new URLSearchParams(location.search).has('pdf-main-thread') })
+  reader = new ComicReader(new URLSearchParams(location.search).has('pdf-main-thread') ? { pdfWorkerRendering: false } : {})
   reader.onProgress((p) => {
     if (p.id !== comic.value?.id) return
     progress.value = p

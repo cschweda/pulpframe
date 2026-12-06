@@ -1,12 +1,13 @@
+import type { ComicFile } from '@pulpframe/core'
 import type { ExtractProgress, Opened } from './types'
 
 export type Request =
-  | { op: 'open', file: File }
+  | { op: 'open', file: ComicFile }
   | { op: 'openItem', id: string, path: string }
   | { op: 'page', id: string, index: number }
   | { op: 'close', id: string }
   | { op: 'clearCache' }
-  | { op: 'inspect', file: File | File[], thumbWidth: number }
+  | { op: 'inspect', file: ComicFile | ComicFile[], thumbWidth: number }
   | { op: 'cacheInfo' }
   | { op: 'setCacheLimit', bytes: number }
 

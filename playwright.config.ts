@@ -11,6 +11,8 @@ export default defineConfig({
     // Firefox and Safari: the app with folders picked for one visit (Phase 3).
     { name: 'firefox', use: { ...devices['Desktop Firefox'] }, testMatch: /app-(session|demo|library|reader|frames|settings|help)\.spec\.ts/ },
     { name: 'webkit', use: { ...devices['Desktop Safari'] }, testMatch: /app-(session|demo|library|reader|frames|settings|help)\.spec\.ts/ },
+    // WebKit draws PDF pages on the main thread (pdf.js's renderer worker hangs there, Phase 4).
+    { name: 'webkit-pdf', use: { ...devices['Desktop Safari'] }, testMatch: /archive\.spec\.ts/, grep: /PDF pages/ },
   ],
   webServer: {
     command: `pnpm --filter @pulpframe/web dev --port ${port}`,

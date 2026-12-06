@@ -16,7 +16,7 @@ export interface CacheManifest {
   complete: boolean
 }
 
-export async function cacheKey(file: File): Promise<string> {
+export async function cacheKey(file: { name: string, size: number, lastModified: number }): Promise<string> {
   const id = new TextEncoder().encode(`${file.name}\u0000${file.size}\u0000${file.lastModified}`)
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', id))
   return [...hash.slice(0, 16)].map(b => b.toString(16).padStart(2, '0')).join('')

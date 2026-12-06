@@ -2,6 +2,7 @@
  * What a file really is, from its first bytes. Extensions lie: many .cbr files
  * are ZIPs and some .cbz files are RARs, so the reader never trusts the name.
  */
+import type { RangeFile } from '@pulpframe/core'
 
 export type ArchiveKind = 'zip' | 'rar4' | 'rar5' | '7z' | 'pdf'
 
@@ -20,7 +21,7 @@ export function sniffFormat(b: Uint8Array): ArchiveKind | null {
   return null
 }
 
-export async function sniffFile(file: Blob): Promise<ArchiveKind | null> {
+export async function sniffFile(file: Blob | RangeFile): Promise<ArchiveKind | null> {
   return sniffFormat(new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer()))
 }
 

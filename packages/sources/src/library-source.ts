@@ -3,6 +3,8 @@
  * the later desktop app differ only in which adapter they plug in.
  */
 
+import type { ComicFile } from '@pulpframe/core'
+
 export type SourceKind = 'fsa' | 'session' | 'native' | 'http'
 
 export interface LibraryRef {
@@ -49,10 +51,10 @@ export interface LibrarySource {
    */
   reconnect(refs: LibraryRef[]): Promise<string[]>
   walk(ref: LibraryRef, onProgress?: (p: WalkProgress) => void): AsyncIterable<FileEntry>
-  /** A lazy, sliceable File for one comic file. */
-  open(ref: LibraryRef, relPath: string): Promise<File>
+  /** A lazy, sliceable File for one comic file (a RangeFile in the desktop app). */
+  open(ref: LibraryRef, relPath: string): Promise<ComicFile>
   /** The page images of an image-folder comic (format 'images'), in no particular order. */
-  openImages(ref: LibraryRef, relPath: string): Promise<File[]>
+  openImages(ref: LibraryRef, relPath: string): Promise<ComicFile[]>
   rename(ref: LibraryRef, name: string): Promise<LibraryRef>
   remove(ref: LibraryRef): Promise<void>
 }
@@ -90,4 +92,35 @@ export function formatFromName(name: string): ComicFormat | null {
 
 export function isImageName(name: string): boolean {
   return IMAGE_EXTENSIONS.has(extension(name))
+}
+
+/** A file in a folder listing: its path inside the library, name, size and date. */
+export interface ListedFile { rel: string, name: string, size: number, mtime: number }
+
+/**
+ * The comics in one folder's listing (FsaSource's rules, shared by the
+ * sources that get a flat listing): each comic file, and the folder itself
+ * when it holds two or more images. Counts into `progress`.
+ */
+export function* comicsInDir(dir: string, files: ListedFile[], progress: WalkProgress): Generator<FileEntry> {
+  const images: ListedFile[] = []
+  for (const f of files) {
+    progress.filesSeen++
+    const format = formatFromName(f.name)
+    if (format) {
+      progress.comicsFound++
+      yield { relPath: f.rel, name: f.name, format, size: f.size, mtime: f.mtime }
+    } else if (isImageName(f.name)) {
+      images.push(f)
+    }
+  }
+  if (images.length >= 2 && dir) {
+    progress.comicsFound++
+    yield {
+      relPath: dir, name: dir.split('/').at(-1)!, format: 'images',
+      size: images.reduce((n, f) => n + f.size, 0),
+      mtime: Math.max(...images.map(f => f.mtime)),
+      imageCount: images.length,
+    }
+  }
 }
