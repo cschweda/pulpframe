@@ -42,7 +42,7 @@ async function add() {
     <UDashboardSidebar collapsible resizable :min-size="14" :default-size="16" :max-size="24" :ui="{ footer: 'border-t border-default' }">
       <template #header="{ collapsed }">
         <NuxtLink to="/" class="flex items-center gap-2 font-bold tracking-wide" :aria-label="collapsed ? 'PulpFrame home' : undefined">
-          <UIcon name="i-lucide-book-open" class="size-5 text-primary" />
+          <img src="/icon.svg" alt="" width="24" height="24" class="size-6 shrink-0">
           <span v-if="!collapsed">PulpFrame</span>
         </NuxtLink>
       </template>

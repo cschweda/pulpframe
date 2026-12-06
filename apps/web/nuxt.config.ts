@@ -92,7 +92,7 @@ export default defineNuxtConfig({
       ],
     },
     generateSW: {
-      globPatterns: ['**/*.{js,mjs,css,html,wasm,svg,png}'],
+      globPatterns: ['**/*.{js,mjs,css,html,wasm,svg,png,webp}'],
       // Test pages' files, the demo, and pdf.js's decoders and fonts (cached when first used, below).
       globIgnores: ['demo/**', 'sample/**', 'color-test/**', 'panel-test/**', 'panel-labels/**', 'pdfjs/**'],
       navigateFallbackDenylist: [/^\/demo\//, /^\/sync\//, /^\/sample\//, /^\/pdfjs\//, /^\/color-test\//, /^\/panel-(test|labels)\//],

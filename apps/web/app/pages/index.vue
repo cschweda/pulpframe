@@ -51,9 +51,14 @@ async function tryDemo() {
 
 <template>
   <AppPanel title="Home">
-    <div v-if="cat.db.value === 'owner' && !cat.libraries.value.length" class="mx-auto max-w-xl py-16 text-center" data-testid="empty-home">
-      <UIcon name="i-lucide-book-open" class="mx-auto size-12 text-primary" />
-      <h1 class="mt-4 text-2xl font-bold">Read your comics up close</h1>
+    <div v-if="cat.db.value === 'owner' && !cat.libraries.value.length" class="mx-auto max-w-xl py-10 text-center" data-testid="empty-home">
+      <img
+        src="/welcome-1200.webp" srcset="/welcome-720.webp 720w, /welcome-1200.webp 1200w" sizes="(min-width: 768px) 672px, 92vw"
+        width="1200" height="630" data-testid="welcome-image"
+        alt="PulpFrame, a comic book library and reader: page by page, up close. Reads CBZ, CBR, CB7 and PDF in full color. Free and open source; your files never leave your computer."
+        class="mx-auto w-full max-w-2xl rounded-xl shadow-lg ring-1 ring-default md:-mx-12 md:w-[calc(100%+6rem)] md:max-w-none"
+      >
+      <h1 class="mt-8 text-2xl font-bold">Read your comics up close</h1>
       <p class="mt-2 text-muted">
         Pick the one folder that holds your comics, such as <span class="font-mono">comics/</span>: everything in its subfolders
         is included, however many there are (CBZ, CBR, CB7, PDF or folders of images). PulpFrame reads them where they are:
