@@ -2,11 +2,14 @@
 # Paste this in whole.
 #
 # Forge's zero-downtime deployments (on by default, and fixed once a site
-# exists): $CREATE_RELEASE() clones this commit into a new release folder,
-# the build runs there and leaves the site in its `live` folder, and
-# $ACTIVATE_RELEASE() switches `current` to it. Forge's web directory is
-# /live, so Nginx serves current/live. Any failure before the switch leaves
-# the live site as it was.
+# exists): Forge's create-release macro, just below, clones this commit into a
+# new release folder; the build runs there and leaves the site in its `live`
+# folder; the activate-release macro then switches `current` to it. Forge's web
+# directory is /live, so Nginx serves current/live. Any failure before the
+# switch leaves the live site as it was.
+#
+# Don't write either macro's name in a comment: Forge expands it there too, and
+# the lines it adds break the script.
 #
 # Then the sync service (apps/sync) is restarted from the new release under
 # pm2, checked, and pm2's list saved so it starts again after a reboot.
