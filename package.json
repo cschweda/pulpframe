@@ -4,6 +4,9 @@
   "type": "module",
   "license": "MIT",
   "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "pnpm --filter @pulpframe/web dev",
     "generate": "pnpm --filter @pulpframe/web generate",
