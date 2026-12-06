@@ -114,6 +114,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --draft \
+          # The artifacts keep their folders (msi/, nsis/, deb/…): upload the files in them.
+          mapfile -t files < <(find installers -type f)
+          printf '%s\n' "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --draft \
             --title "PulpFrame $GITHUB_REF_NAME" \
             --notes "Installers for Windows and Linux. The Windows installer isn't code-signed yet: if SmartScreen says Windows protected your PC, choose More info, then Run anyway. There's no Mac download yet: build it on your Mac with one command, as the README says."
