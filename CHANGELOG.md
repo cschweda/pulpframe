@@ -14,6 +14,7 @@ What's changed in PulpFrame, newest first. The website at [pulpframe.com](https:
 - **Zoom** on a page you haven't moved keeps its top in view.
 - **A welcome card** on the home page, the colour logo by the name, and a status bar with the version, this changelog and the code.
 - **Privacy page**, and anonymous visitor counts on pulpframe.com (Plausible: no cookies, and never what you read or search for).
+- **Security fixes** from a second red/blue audit, of sync, the website and the new features; see [Security audits](README.md#security-audits). Among them: the sync service keeps its limits across restarts and shares its space fairly; *Mark as unread* now syncs; restoring a backup no longer changes sync; deleting or turning off sync mid-sync can't be undone by that sync; and a new page for addresses that don't exist.
 
 ## 0.1.2 (6 December 2026)
 

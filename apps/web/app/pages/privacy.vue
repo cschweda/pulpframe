@@ -36,8 +36,8 @@ useHead({ title: 'Privacy · PulpFrame' })
           which uses no cookies and collects no personal data. The desktop app has no analytics.
         </p>
         <ul>
-          <li><strong>What's sent:</strong> the kind of page (Home, Settings, a comic's reader), the site that linked here, and the browser, operating system, type of device (computer, tablet or phone) and country.</li>
-          <li><strong>What isn't:</strong> what you read or search for. Comic and library names, searches and IDs are taken out of every page address before it's sent.</li>
+          <li><strong>What's sent:</strong> that a page was viewed, and for how long and how far down it was read; which kind of page it was, from a fixed list (Home, All comics, a library, a comic's reader, Settings, Help, Status, Privacy, or "other"); the site that linked here; and the browser, operating system, type of device (computer, tablet or phone) and country.</li>
+          <li><strong>What isn't:</strong> what you read or search for, or anything you type. The page's real address is never sent, only its kind, so comic and library names, searches and IDs can't be. Clicks on links, downloads and forms aren't counted.</li>
           <li>Plausible doesn't store your internet address. It works out a visitor count with a daily, salted hash that can't follow you from one day to the next.</li>
         </ul>
       </section>
@@ -45,9 +45,9 @@ useHead({ title: 'Privacy · PulpFrame' })
       <section id="server" aria-labelledby="server-h" class="privacy-section">
         <h2 id="server-h">Everything else</h2>
         <ul>
-          <li>pulpframe.com keeps no visitor logs. Its web server notes errors only.</li>
+          <li>pulpframe.com keeps no visitor logs. Its web server notes only its own problems (rare, and kept briefly), not visits, sync requests, or requests for missing or forbidden files.</li>
           <li><strong>Try the demo</strong> downloads public-domain comics from pulpframe.com, like any other page.</li>
-          <li>The desktop app contacts pulpframe.com only when sync is on, and nothing else.</li>
+          <li>The desktop app contacts pulpframe.com only when sync is on, or when you choose <strong>Check again</strong> on its Status page.</li>
         </ul>
         <p>Questions? Ask on <a href="https://github.com/cschweda/pulpframe/issues" class="text-primary underline" target="_blank" rel="noopener">GitHub</a>, where all of PulpFrame's code can be read.</p>
       </section>

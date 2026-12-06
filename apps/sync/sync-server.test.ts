@@ -1,4 +1,5 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +22,8 @@ async function start(opts: Record<string, unknown> = {}) {
   cleanup.push(() => { svc.server.close(); rmSync(data, { recursive: true, force: true }) })
   const req = (path: string, init: RequestInit = {}) => fetch(base + path, init)
   const put = (id: string, body: Buffer, headers: Record<string, string>) => req(`/sync/v1/blob/${id}`, { method: 'PUT', body, headers })
-  return { svc, data, req, put }
+  const port = (svc.server.address() as AddressInfo).port
+  return { svc, data, req, put, port }
 }
 
 describe('sync service', () => {
@@ -80,7 +82,7 @@ describe('sync service', () => {
     for (const id of ids) made.push((await fresh.put(id, blob(), { 'If-None-Match': '*' })).status)
     expect(made).toEqual([201, 201, 429])
 
-    const full = await start({ maxBlobs: 1 })
+    const full = await start({ maxBlobs: 1, newIdRoom: 1 })
     expect((await full.put(ID, blob(), { 'If-None-Match': '*' })).status).toBe(201)
     expect((await full.put(ID2, blob(), { 'If-None-Match': '*' })).status).toBe(507)
     const health = await (await full.req('/sync/health')).json()
@@ -89,12 +91,12 @@ describe('sync service', () => {
   })
 
   it('caps hold when many saves arrive at once (security review)', async () => {
-    const { put } = await start({ maxBlobs: 3, newIdsPerHour: 100, newIdsPerHourNetwork: 100 })
+    const { put } = await start({ maxBlobs: 3, newIdRoom: 1, newIdsPerHour: 100, newIdsPerHourNetwork: 100 })
     const ids = Array.from({ length: 12 }, (_, i) => i.toString(16).padStart(64, '0'))
     const results = await Promise.all(ids.map(id => put(id, blob(), { 'If-None-Match': '*' })))
     expect(results.filter(r => r.status === 201)).toHaveLength(3)
 
-    const bytes = await start({ maxTotal: 300, newIdsPerHour: 100, newIdsPerHourNetwork: 100 })
+    const bytes = await start({ maxTotal: 300, newIdRoom: 1, newIdsPerHour: 100, newIdsPerHourNetwork: 100 })
     const many = await Promise.all(ids.map(id => bytes.put(id, blob(1, 100), { 'If-None-Match': '*' })))
     expect(many.filter(r => r.status === 201)).toHaveLength(2) // 104 bytes each: two fit under 300
   })
@@ -163,9 +165,141 @@ describe('sync service', () => {
     await svc.expire()
     expect(readdirSync(join(data, 'aa'))).toEqual([])
 
-    const again = await createSyncServer({ data, maxBlobs: 1 })
+    const again = await createSyncServer({ data, maxBlobs: 1, newIdRoom: 1 })
     await new Promise<void>(r => again.server.listen(0, '127.0.0.1', r))
     cleanup.push(() => again.server.close())
     expect((await again.health()).status).toBe('ok')
   })
+
+  // --- Red/blue audit 2 (the sync service) ---
+
+  /** A PUT whose body is sent only in part and never finished: resolves with the status, or 'no answer'. */
+  function halfPut(port: number, id: string, headers: Record<string, string>, ms = 1500): Promise<number | 'no answer'> {
+    return new Promise((resolve) => {
+      const r = request({ port, method: 'PUT', path: `/sync/v1/blob/${id}`, headers: { 'Content-Length': '4000', ...headers } }, (res) => { resolve(res.statusCode!); res.resume(); r.destroy() })
+      r.on('error', () => {})
+      r.write(Buffer.alloc(100, 1))
+      setTimeout(() => { resolve('no answer'); r.destroy() }, ms)
+    })
+  }
+
+  it('refuses a save that can’t succeed before reading its body (audit 2, S1)', async () => {
+    const { put, port } = await start()
+    const tag = (await put(ID, blob(1), { 'If-None-Match': '*' })).headers.get('etag')!
+    expect(await halfPut(port, ID, { 'If-Match': '"stale"' })).toBe(412)
+    expect(await halfPut(port, ID, { 'If-None-Match': '*' })).toBe(412)
+    expect(await halfPut(port, ID2, { 'If-Match': tag })).toBe(412)
+  })
+
+  it('caps the upload bytes held in memory at once (audit 2, S1)', async () => {
+    const { port } = await start({ maxInflight: 6000 })
+    const first = halfPut(port, ID, { 'If-None-Match': '*' }, 1000) // holds 4000 bytes, never finishes
+    await new Promise(r => setTimeout(r, 100))
+    expect(await halfPut(port, ID2, { 'If-None-Match': '*' })).toBe(503)
+    expect(await first).toBe('no answer')
+  })
+
+  it('limits requests per network, so an IPv6 /48’s many /64s don’t multiply the rate (audit 2, S1)', async () => {
+    const { req } = await start({ requestsPerMinute: 100, requestsPerMinuteNetwork: 5 })
+    const codes = []
+    for (let i = 1; i <= 7; i++) codes.push((await req(`/sync/v1/blob/${ID}`, { headers: { 'X-Real-IP': `2001:db8:1:${i}::1` } })).status)
+    expect(codes.filter(c => c === 429)).toHaveLength(2)
+  })
+
+  it('gives each network a share of the storage, kept across a restart (audit 2, S2)', async () => {
+    const opts = { maxBytesPerNetwork: 250, newIdsPerHourNetwork: 3 }
+    const { svc, data, put } = await start(opts)
+    const a = { 'X-Real-IP': '192.0.2.10' }
+    const tag = (await put(ID, blob(1), { ...a, 'If-None-Match': '*' })).headers.get('etag')!
+    // Growing a blob by updates counts against the network that made it.
+    const grown = await put(ID, blob(2, 250), { ...a, 'If-Match': tag })
+    expect(grown.status).toBe(507)
+    expect((await put(ID2, blob(1), { ...a, 'If-None-Match': '*' })).status).toBe(201)
+    // Another network isn't held back.
+    expect((await put('c'.repeat(64), blob(1), { 'X-Real-IP': '198.51.100.7', 'If-None-Match': '*' })).status).toBe(201)
+
+    // A restart forgives nothing: the share and the hour's new codes are remembered.
+    await svc.flushState()
+    svc.server.close()
+    const again = await createSyncServer({ data, ...opts })
+    await new Promise<void>(r => again.server.listen(0, '127.0.0.1', r))
+    cleanup.push(() => again.server.close())
+    const base = `http://127.0.0.1:${(again.server.address() as AddressInfo).port}`
+    const put2 = (id: string, body: Buffer, headers: Record<string, string>) => fetch(`${base}/sync/v1/blob/${id}`, { method: 'PUT', body, headers })
+    expect((await put2('d'.repeat(64), blob(1, 200), { ...a, 'If-None-Match': '*' })).status).toBe(507)
+    expect((await put2('d'.repeat(64), blob(1), { ...a, 'If-None-Match': '*' })).status).toBe(201)
+    expect((await put2('e'.repeat(64), blob(1), { ...a, 'If-None-Match': '*' })).status).toBe(429)
+  })
+
+  it('keeps room back for existing sync codes when the service fills (audit 2, S2)', async () => {
+    const { put, req } = await start({ maxBlobs: 10, newIdRoom: 0.5, newIdsPerHour: 100, newIdsPerHourNetwork: 100 })
+    const ids = Array.from({ length: 6 }, (_, i) => (i + 1).toString(16).repeat(64))
+    const made = []
+    for (const id of ids) made.push((await put(id, blob(), { 'If-None-Match': '*' })).status)
+    expect(made).toEqual([201, 201, 201, 201, 201, 507])
+    const tag = (await req(`/sync/v1/blob/${ids[0]}`)).headers.get('etag')!
+    expect((await put(ids[0]!, blob(2, 500), { 'If-Match': tag })).status).toBe(200)
+  })
+
+  it('keeps the free-disk floor for saves that grow a blob, too (audit 2, S3)', async () => {
+    const { svc, data, put } = await start()
+    const tag = (await put(ID, blob(1), { 'If-None-Match': '*' })).headers.get('etag')!
+    svc.server.close()
+    const tight = await createSyncServer({ data, minFreeBytes: Number.MAX_SAFE_INTEGER })
+    await new Promise<void>(r => tight.server.listen(0, '127.0.0.1', r))
+    cleanup.push(() => tight.server.close())
+    const base = `http://127.0.0.1:${(tight.server.address() as AddressInfo).port}`
+    const res = await fetch(`${base}/sync/v1/blob/${ID}`, { method: 'PUT', body: blob(2, 1000), headers: { 'If-Match': tag } })
+    expect(res.status).toBe(507)
+    // Shrinking (or keeping the size) needs no room.
+    expect((await fetch(`${base}/sync/v1/blob/${ID}`, { method: 'PUT', body: blob(3), headers: { 'If-Match': tag } })).status).toBe(200)
+  })
+
+  it('never removes a blob saved while the expiry sweep runs (audit 2, S4)', async () => {
+    const { svc, data, put, req } = await start({ newIdsPerHour: 100, newIdsPerHourNetwork: 100, maxBytesPerNetwork: 1 << 30 })
+    let lost = 0
+    for (let i = 0; i < 20; i++) {
+      const id = i.toString(16).padStart(2, '0').repeat(32)
+      const tag = (await put(id, blob(1), { 'If-None-Match': '*' })).headers.get('etag')!
+      const old = new Date(Date.now() - 401 * 24 * 3600_000)
+      utimesSync(join(data, id.slice(0, 2), id), old, old)
+      // The sweep starts while the save is being written (it checks the file's age, then waits for the lock).
+      const saving = put(id, blob(2, 2_000_000), { 'If-Match': tag })
+      await new Promise(r => setTimeout(r, 4 + (i % 5) * 2))
+      const [saved] = await Promise.all([saving, svc.expire()])
+      if (saved.status === 200 && (await req(`/sync/v1/blob/${id}`)).status === 404) lost++
+    }
+    expect(lost).toBe(0)
+  })
+
+  it('clears what a crash left half-written (audit 2, S5)', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'pf-sync-'))
+    cleanup.push(() => rmSync(data, { recursive: true, force: true }))
+    mkdirSync(join(data, 'aa'))
+    writeFileSync(join(data, 'aa', `${ID}.1234.tmp`), Buffer.alloc(1000))
+    writeFileSync(join(data, '.probe-1234'), 'ok')
+    writeFileSync(join(data, 'state.json.1234.tmp'), '{')
+    const svc = await createSyncServer({ data })
+    cleanup.push(() => svc.server.close())
+    expect(readdirSync(join(data, 'aa'))).toEqual([])
+    expect(existsSync(join(data, '.probe-1234'))).toBe(false)
+    expect(existsSync(join(data, 'state.json.1234.tmp'))).toBe(false)
+  })
+
+  it('answers 413 to an oversized chunked body, rather than dropping the connection (audit 2, S7)', async () => {
+    const { port } = await start({ maxBlob: 1024 })
+    const status = await new Promise<number | string>((resolve) => {
+      const r = request({ port, method: 'PUT', path: `/sync/v1/blob/${ID}`, headers: { 'If-None-Match': '*', 'Transfer-Encoding': 'chunked' } }, res => resolve(res.statusCode!))
+      r.on('error', e => resolve(`error: ${e.message}`))
+      for (let i = 0; i < 10; i++) r.write(Buffer.alloc(1024, 1))
+      r.end()
+    })
+    expect(status).toBe(413)
+  })
+
+  it('says how long it has been up only roughly (audit 2)', async () => {
+    const { req } = await start()
+    expect((await (await req('/sync/health')).json()).uptime).toBe('under an hour')
+  })
 })
+

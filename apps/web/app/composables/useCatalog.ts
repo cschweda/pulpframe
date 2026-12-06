@@ -7,7 +7,7 @@
 import { ComicReader } from '@pulpframe/archive/client'
 import { type ScanProgress, type ScanResult, scanLibrary } from '@pulpframe/core'
 import { type AccessState, FsaSource, HttpSource, type LibraryRef, type LibrarySource, NativeSource, SessionSource, pickFolderWithInput, supportsFolderPicker } from '@pulpframe/sources'
-import { MAX_PROGRESS_FILE, type MergeResult, OpfsStore, type Ownership, type QueuedStore, TabLock, TauriStore, exportProgress, mergeProgress, parseProgressFile } from '@pulpframe/store'
+import { MAX_PROGRESS_FILE, type MergeResult, OpfsStore, type Ownership, type QueuedStore, TabLock, TauriStore, UNREAD, exportProgress, mergeProgress, parseProgressFile } from '@pulpframe/store'
 
 export interface LibraryView {
   ref: LibraryRef
@@ -201,15 +201,19 @@ async function renameLibrary(ref: LibraryRef, name: string) {
   announce(`Renamed to ${renamed.name}.`)
 }
 
-/** Forget a library. Its files are never touched; progress stays under each comic's fingerprint. */
 /** Put away the last scan's report (its list of files that couldn't be read). */
 function dismissLastScan() {
   lastScan.value = null
 }
 
+/** Forget a library. Its files are never touched; progress stays under each comic's fingerprint. */
 async function removeLibrary(ref: LibraryRef) {
+  // Not while it's being scanned: the scan would go on reading every file for a library
+  // that's gone (red/blue audit 2). The menu and the page's button are off meanwhile.
+  if (scanning.value?.libraryId === ref.id) throw new Error(`${ref.name} is being scanned; remove it when the scan is done`)
   await need().exec(`DELETE FROM library WHERE id = ?`, [ref.id])
   await sourceFor(ref).remove(ref)
+  if (lastScan.value?.libraryId === ref.id) lastScan.value = null
   await refreshLibraries()
   version.value++
   announce(`${ref.name} removed from PulpFrame. Its files are untouched.`)
@@ -274,7 +278,9 @@ async function setRead(c: ComicRef, read: boolean) {
     await s.exec(`INSERT INTO progress (fingerprint, page_index, panel_index, mode, finished, updated_at) VALUES (?, 0, NULL, 'page', 1, ?)
       ON CONFLICT (fingerprint) DO UPDATE SET finished = 1, updated_at = excluded.updated_at`, [c.fingerprint, new Date().toISOString()])
   } else {
-    await s.exec(`DELETE FROM progress WHERE fingerprint = ?`, [c.fingerprint])
+    // Kept as a dated "marked unread", not deleted, so sync carries the choice to other computers (red/blue audit 2).
+    await s.exec(`INSERT INTO progress (fingerprint, page_index, panel_index, mode, finished, updated_at) VALUES (?, 0, ?, 'page', 0, ?)
+      ON CONFLICT (fingerprint) DO UPDATE SET page_index = 0, panel_index = excluded.panel_index, mode = 'page', finished = 0, updated_at = excluded.updated_at`, [c.fingerprint, UNREAD, new Date().toISOString()])
   }
   version.value++
   announce(`${c.name} marked as ${read ? 'read' : 'unread'}.`)
@@ -318,7 +324,12 @@ async function exportBackup(): Promise<Blob> {
 
 /** Replace the database with a backup. Folder connections stay as they are in this browser. */
 async function importBackup(file: Blob) {
+  // This computer's sync setting stays as it is: a backup (perhaps someone else's) mustn't
+  // quietly turn sync on with another code and send this computer's progress there (red/blue audit 2).
+  const [sync] = await need().query<{ value_json: string }>(`SELECT value_json FROM settings WHERE key = 'sync'`)
   await need().importBackup(file)
+  if (sync) await need().exec(`INSERT INTO settings (key, value_json) VALUES ('sync', ?) ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`, [sync.value_json])
+  else await need().exec(`DELETE FROM settings WHERE key = 'sync'`)
   await refreshLibraries()
   version.value++
 }

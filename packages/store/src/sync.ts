@@ -14,7 +14,7 @@
  *   finished stays finished), and saves the merged result back, using the
  *   service's ETags so two computers saving at once can't lose either's work.
  */
-import { exportProgress, mergeProgress, parseProgressFile, type MergeResult, type ProgressFile } from './progress-file'
+import { MAX_PROGRESS_FILE, exportProgress, mergeProgress, parseProgressFile, type MergeResult, type ProgressFile } from './progress-file'
 import type { Store } from './store'
 
 // Crockford's base32: no I, L, O or U, so a code read aloud or retyped survives.
@@ -22,6 +22,10 @@ const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const CODE_BYTES = 20
 const MAGIC = new TextEncoder().encode('PFS1')
 const SALT = new TextEncoder().encode('pulpframe-sync-v1')
+/** The service's cap on a sealed blob (apps/sync); anything bigger isn't opened. */
+export const MAX_SEALED = 4 << 20
+/** How long one request to the service may take, answer included. */
+const TIMEOUT_MS = 30_000
 
 export interface SyncKeys { id: string, key: CryptoKey }
 
@@ -51,7 +55,12 @@ function formatCode(bytes: Uint8Array): string {
  * it can't be a code.
  */
 export function parseSyncCode(text: string): Uint8Array {
-  const clean = text.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1')
+  if (text.length > 1000) throw new Error('that’s far too long to be a sync code')
+  // Look-alike forms (full-width letters, ligatures) become plain ones; invisible characters go.
+  const plain = text.normalize('NFKC').replace(/[\s\p{Cf}-]/gu, '')
+  const odd = /[^\x21-\x7E]/u.exec(plain)
+  if (odd) throw new Error(`“${odd[0]}” can’t be in a sync code: it uses only the letters A to Z and the digits 0 to 9`)
+  const clean = plain.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1')
   if (clean.length !== 32) throw new Error(`a sync code has 32 letters and digits; this has ${clean.length}`)
   const bytes = new Uint8Array(CODE_BYTES)
   let bits = 0
@@ -87,6 +96,24 @@ async function pipe(data: Uint8Array, stream: CompressionStream | DecompressionS
   return new Uint8Array(await new Response(new Blob([data as BlobPart]).stream().pipeThrough(stream)).arrayBuffer())
 }
 
+/** Gunzip, stopping as soon as the output passes `limit` (a small blob can unpack to gigabytes). */
+async function gunzip(data: Uint8Array, limit: number): Promise<Uint8Array> {
+  const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')).getReader()
+  const parts: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.length
+    if (size > limit) { await reader.cancel(); throw new Error('what’s stored is too big to be PulpFrame sync data') }
+    parts.push(value)
+  }
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const p of parts) { out.set(p, at); at += p.length }
+  return out
+}
+
 /** Text, compressed and encrypted: `PFS1`, a 12-byte nonce, then AES-GCM's output. */
 export async function seal(text: string, keys: SyncKeys): Promise<Uint8Array> {
   const plain = await pipe(new TextEncoder().encode(text), new CompressionStream('gzip'))
@@ -102,6 +129,7 @@ export async function seal(text: string, keys: SyncKeys): Promise<Uint8Array> {
 /** What `seal` made, opened. Throws if it isn't one, or wasn't sealed with this code. */
 export async function unseal(bytes: Uint8Array, keys: SyncKeys): Promise<string> {
   if (bytes.length < MAGIC.length + 12 + 16 || MAGIC.some((b, i) => bytes[i] !== b)) throw new Error('what’s stored isn’t PulpFrame sync data')
+  if (bytes.length > MAX_SEALED) throw new Error('what’s stored is too big to be PulpFrame sync data')
   const iv = bytes.subarray(MAGIC.length, MAGIC.length + 12)
   let plain: ArrayBuffer
   try {
@@ -109,7 +137,7 @@ export async function unseal(bytes: Uint8Array, keys: SyncKeys): Promise<string>
   } catch {
     throw new Error('what’s stored can’t be opened with this sync code')
   }
-  return new TextDecoder().decode(await pipe(new Uint8Array(plain), new DecompressionStream('gzip')))
+  return new TextDecoder().decode(await gunzip(new Uint8Array(plain), MAX_PROGRESS_FILE))
 }
 
 export interface SyncResult extends MergeResult {
@@ -117,6 +145,20 @@ export interface SyncResult extends MergeResult {
   pushed: boolean
   /** Whether anything was stored under this code before this sync. */
   existed: boolean
+  /** The revision now stored under the code: pass it back as `seen` next time. */
+  revision: number
+  /** The service sent a copy older than one already seen (a replay); it was ignored and replaced. */
+  replayed: boolean
+  /** Everything together was too big to save, so only comics in this catalog were saved. */
+  trimmed: boolean
+}
+
+export interface SyncOptions {
+  /** The highest revision this computer has seen under the code: an older copy isn't merged. */
+  seen?: number
+  fetcher?: typeof fetch
+  /** How long one request may take, answer included (default 30 s). */
+  timeoutMs?: number
 }
 
 export class SyncError extends Error {
@@ -132,36 +174,55 @@ function sameProgress(a: ProgressFile, b: ProgressFile): boolean {
 /**
  * One sync with the service at `base` (e.g. `/sync/v1/` or
  * `https://pulpframe.com/sync/v1/`): read, merge here, save back.
+ *
+ * Each save carries a revision one past the copy it replaces, so a copy older
+ * than one already seen (a service replaying an old blob) is ignored and
+ * replaced rather than merged (red/blue audit 2).
  */
-export async function syncOnce(store: Store, code: string, base: string, fetcher: typeof fetch = (...a) => fetch(...a)): Promise<SyncResult> {
+export async function syncOnce(store: Store, code: string, base: string, opts: SyncOptions | typeof fetch = {}): Promise<SyncResult> {
+  const { seen = 0, fetcher = (...a: Parameters<typeof fetch>) => fetch(...a), timeoutMs = TIMEOUT_MS } = typeof opts === 'function' ? { fetcher: opts } : opts
+  const call = (url: string, init: RequestInit) => request(fetcher, url, init, timeoutMs)
   const keys = await syncKeys(code)
   const url = `${base.replace(/\/?$/, '/')}blob/${keys.id}`
-  const result: SyncResult = { updated: 0, unchanged: 0, skipped: 0, pushed: false, existed: false }
+  const result: SyncResult = { updated: 0, unchanged: 0, skipped: 0, pushed: false, existed: false, revision: seen, replayed: false, trimmed: false }
   for (let attempt = 0; attempt < 4; attempt++) {
-    const got = await call(() => fetcher(url, { cache: 'no-store' }))
+    const got = await call(url, { cache: 'no-store' })
     let etag: string | null = null
     let remote: (ProgressFile & { skipped: number }) | null = null
-    if (got.status === 200) {
-      etag = got.headers.get('etag')
-      remote = parseProgressFile(await unseal(new Uint8Array(await got.arrayBuffer()), keys))
-      const merged = await mergeProgress(store, remote)
-      result.updated += merged.updated
-      result.unchanged = merged.unchanged
-      result.skipped = merged.skipped
+    if (got.res.status === 200) {
+      etag = got.res.headers.get('etag')
+      const bytes = await got.body()
+      remote = parseProgressFile(await unseal(bytes, keys))
       result.existed = true
-    } else if (got.status !== 404) {
-      throw await failure(got)
+      const rev = remote.revision ?? 0
+      if (rev < result.revision) {
+        result.replayed = true // older than what's been seen: not merged, and replaced below
+      } else {
+        result.revision = rev
+        const merged = await mergeProgress(store, remote)
+        result.updated += merged.updated
+        result.unchanged = merged.unchanged
+        result.skipped = merged.skipped
+      }
+    } else if (got.res.status !== 404) {
+      throw await failure(got.res)
     }
     const local = await exportProgress(store)
-    if (remote && sameProgress(remote, local)) return result
-    const body = await seal(JSON.stringify(local), keys)
-    const put = await call(() => fetcher(url, {
+    if (remote && !result.replayed && sameProgress(remote, local)) return result
+    const next = result.revision + 1
+    let body = await seal(JSON.stringify({ ...local, revision: next }), keys)
+    if (body.length > MAX_SEALED) {
+      // Too big together (another computer's comics this one has never seen, perhaps): this catalog's only.
+      body = await seal(JSON.stringify({ ...await exportProgress(store, new Date(), { onlyKnown: true }), revision: next }), keys)
+      result.trimmed = true
+    }
+    const put = await call(url, {
       method: 'PUT',
       body: body as BodyInit,
       headers: { 'Content-Type': 'application/octet-stream', ...(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' }) },
-    }))
-    if (put.ok) return { ...result, pushed: true }
-    if (put.status !== 412) throw await failure(put)
+    })
+    if (put.res.ok) return { ...result, pushed: true, revision: next }
+    if (put.res.status !== 412) throw await failure(put.res)
     // Another computer saved in between: read theirs, merge, and try again.
   }
   throw new SyncError('another computer kept saving at the same time; try again in a moment')
@@ -170,16 +231,43 @@ export async function syncOnce(store: Store, code: string, base: string, fetcher
 /** Forget everything stored under this code on the service. */
 export async function deleteSynced(code: string, base: string, fetcher: typeof fetch = (...a) => fetch(...a)): Promise<void> {
   const { id } = await syncKeys(code)
-  const res = await call(() => fetcher(`${base.replace(/\/?$/, '/')}blob/${id}`, { method: 'DELETE' }))
+  const { res } = await request(fetcher, `${base.replace(/\/?$/, '/')}blob/${id}`, { method: 'DELETE' }, TIMEOUT_MS)
   if (!res.ok && res.status !== 404) throw await failure(res)
 }
 
-async function call(f: () => Promise<Response>): Promise<Response> {
-  try { return await f() } catch { throw new SyncError('the sync service can’t be reached') }
+/**
+ * A request with a time limit that covers the answer's body too, so a service
+ * that never answers (or never finishes) can't leave sync waiting for ever.
+ */
+async function request(fetcher: typeof fetch, url: string, init: RequestInit, timeoutMs: number): Promise<{ res: Response, body: () => Promise<Uint8Array> }> {
+  const signal = AbortSignal.timeout(timeoutMs)
+  let res: Response
+  try { res = await fetcher(url, { ...init, signal }) } catch (e) {
+    throw new SyncError((e as Error)?.name === 'TimeoutError' ? 'the sync service didn’t answer in time' : 'the sync service can’t be reached')
+  }
+  return {
+    res,
+    body: async () => {
+      const declared = Number(res.headers.get('content-length'))
+      if (declared > MAX_SEALED) throw new SyncError('what’s stored is too big to be PulpFrame sync data')
+      try { return new Uint8Array(await res.arrayBuffer()) } catch {
+        throw new SyncError(signal.aborted ? 'the sync service didn’t answer in time' : 'the sync service’s answer was cut off')
+      }
+    },
+  }
 }
 
+/** What the service says when it refuses (apps/sync): only these are shown, never other text it sends. */
+const KNOWN = new Map<number, string>([
+  [400, 'it refused what was sent'],
+  [413, 'what’s here is too big to save'],
+  [428, 'it refused what was sent'],
+  [429, 'too many requests; try again later'],
+  [503, 'it’s busy; try again in a moment'],
+  [507, 'it’s full, so nothing new can be saved'],
+])
+
 async function failure(res: Response): Promise<SyncError> {
-  let why = ''
-  try { why = ((await res.json()) as { error?: string }).error ?? '' } catch {}
-  return new SyncError(why ? `the sync service said: ${why}` : `the sync service answered ${res.status}`, res.status)
+  const why = KNOWN.get(res.status)
+  return new SyncError(why ? `the sync service says ${why}` : `the sync service answered ${res.status}`, res.status)
 }

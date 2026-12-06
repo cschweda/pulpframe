@@ -138,7 +138,7 @@ async function turnOnSync() {
   try {
     newCode.value = await sync.turnOn()
     showCode.value = true
-    say(sync.state.value === 'error' ? `Sync is on, but the first sync failed: ${sync.error.value}.` : 'Sync is on. Enter the code on your other computer.')
+    say('Sync is on. Enter the code on your other computer.')
   } finally {
     busy.value = false
   }
@@ -160,6 +160,7 @@ async function joinSync() {
 async function syncNow() {
   const r = await sync.syncNow()
   if (sync.state.value === 'error') say(`Sync failed: ${sync.error.value}.`)
+  else if (!r) say(sync.code.value ? 'Sync didn’t run; try again in a moment.' : 'Sync is off on this computer.')
   else say(r?.updated ? `Synced: ${r.updated} ${r.updated === 1 ? 'comic' : 'comics'} brought up to date.` : 'Synced. Everything was already up to date.')
 }
 async function turnOffSync() {
@@ -301,7 +302,7 @@ async function restore() {
           </form>
         </template>
         <template v-else>
-          <p class="text-sm" data-testid="sync-state">
+          <p class="text-sm break-words" data-testid="sync-state">
             <template v-if="sync.state.value === 'syncing'">Syncing…</template>
             <template v-else-if="sync.state.value === 'error'">Sync is on, but the last sync failed: {{ sync.error.value }}.</template>
             <template v-else>Sync is on.<template v-if="sync.lastSync.value"> Last synced at {{ sync.lastSync.value.toLocaleTimeString() }}.</template></template>
@@ -316,11 +317,11 @@ async function restore() {
             <UButton color="neutral" variant="outline" icon="i-lucide-power" data-testid="sync-off" @click="turnOffSync">Turn off on this computer</UButton>
             <UButton color="error" variant="outline" icon="i-lucide-trash-2" data-testid="sync-forget" @click="confirmForget = true">Delete synced progress…</UButton>
           </div>
-          <p class="text-sm text-muted">A backup includes the sync code. Keep backups as private as the code.</p>
+          <p class="text-sm text-muted">A backup includes the sync code. Keep backups as private as the code. Restoring a backup never changes sync on this computer.</p>
         </template>
       </section>
 
-      <p v-if="message" class="text-sm" data-testid="settings-message">{{ message }}</p>
+      <p v-if="message" class="text-sm break-words" data-testid="settings-message">{{ message }}</p>
     </div>
 
     <UModal v-model:open="confirmForget" title="Delete synced progress?" description="What’s stored under your sync code is deleted from the sync service, and sync turns off here. Your progress on this computer stays. Your other computers keep theirs, but stop syncing.">

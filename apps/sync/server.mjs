@@ -13,7 +13,7 @@ const host = process.env.SYNC_HOST || '127.0.0.1'
 const port = Number(process.env.SYNC_PORT || 3920)
 const data = process.env.SYNC_DATA || new URL('./data', import.meta.url).pathname
 
-const { server, counts } = await createSyncServer({ data })
+const { server, counts, flushState } = await createSyncServer({ data })
 server.listen(port, host, () => console.log(`PulpFrame sync ${VERSION} on http://${host}:${port}`))
 
 // Counts only, never IDs or addresses.
@@ -21,7 +21,8 @@ setInterval(() => console.log('sync counts', JSON.stringify(counts)), 3600_000).
 
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => {
-    server.close(() => process.exit(0))
+    // The limits' state first, so a restart doesn't forgive anyone.
+    void flushState().finally(() => server.close(() => process.exit(0)))
     setTimeout(() => process.exit(0), 4000).unref()
   })
 }

@@ -74,6 +74,12 @@ const ZOOM_MIN = 0.25, ZOOM_MAX = 8
  */
 let moved = false
 function markMoved() { moved = true }
+/** Until when a scroll is the app's own (a zoom, a page turn), not the reader moving the page. */
+let ownScrollUntil = 0
+function onStageScroll() {
+  // The scroll bar, or anything else that scrolls the page (red/blue audit 2).
+  if (performance.now() > ownScrollUntil) moved = true
+}
 function pageEls(): HTMLElement[] {
   return [...stage.value?.querySelectorAll<HTMLElement>('[data-testid=page-image], canvas[role=img]') ?? []]
 }
@@ -86,12 +92,14 @@ function zoomPage(factor: number, x?: number, y?: number) {
   const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom.value * factor))
   const f = next / zoom.value
   if (f === 1) return
+  ownScrollUntil = performance.now() + 250
   const px = x ?? el.clientWidth / 2, py = y ?? el.clientHeight / 2
   const cx = el.scrollLeft + px, cy = el.scrollTop + py
   zoom.value = Math.abs(next - 1) < 0.02 ? 1 : next
   void nextTick(() => el.scrollTo({ left: cx * f - px, top: moved ? cy * f - py : 0 }))
 }
 function resetZoom() {
+  ownScrollUntil = performance.now() + 250
   zoom.value = 1
 }
 /** A zoomed page's size, set in pixels (the fit mode's classes give way). */
@@ -235,6 +243,7 @@ async function goTo(i: number, announceIt = true) {
   shown.value = show
   zoom.value = 1
   moved = false
+  ownScrollUntil = performance.now() + 250
   stage.value?.scrollTo({ top: 0, left: 0 })
   if (announceIt) {
     cat.announce(show.length === 2 ? `Pages ${show[0]! + 1} and ${show[1]! + 1} of ${n.value}` : `Page ${target + 1} of ${n.value}`)
@@ -501,7 +510,7 @@ function pick(i: number) {
       </div>
       <div
         v-else ref="stage" class="h-full overflow-auto" :class="[background, zoom !== 1 && 'cursor-grab']" data-testid="stage"
-        @click="onStageClick" @wheel="onWheel" @touchmove.passive="markMoved"
+        @click="onStageClick" @wheel="onWheel" @touchmove.passive="markMoved" @scroll.passive="onStageScroll"
         @pointerdown="onStagePointerDown" @pointermove="onStagePointerMove" @pointerup="onStagePointerUp" @pointercancel="onStagePointerUp"
       >
         <div class="flex" :class="[innerClass, rtl && 'flex-row-reverse']">

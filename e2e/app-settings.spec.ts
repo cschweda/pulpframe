@@ -92,7 +92,7 @@ test('progress file: save it, lose progress, load it back; junk changes nothing'
   const file = await (await download).path()
   expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ pulpframe: 'progress', version: 1 })
 
-  // Lose that progress (as on a computer that never read it), then load the file.
+  // Mark it as unread here. That's a choice, dated now: the older file doesn't undo it (red/blue audit 2).
   await page.goBack()
   await card(/Conan the Barbarian #1/).click({ button: 'right' })
   await page.getByRole('menu').getByRole('menuitem', { name: 'Mark as read' }).click()
@@ -101,6 +101,15 @@ test('progress file: save it, lose progress, load it back; junk changes nothing'
   await expect(card(/Conan the Barbarian #1/)).toContainText('Unread')
   await page.getByRole('link', { name: 'Settings' }).click()
   await page.getByTestId('progress-file').setInputFiles(file)
+  await expect(page.getByTestId('settings-message')).toContainText('0 comics brought up to date, 1 already up to date')
+  await page.goBack()
+  await expect(card(/Conan the Barbarian #1/)).toContainText('Unread')
+
+  // The same place, read later on another computer: its file brings it back.
+  const later = JSON.parse(readFileSync(file, 'utf8')) as { progress: { updatedAt: string }[] }
+  for (const e of later.progress) e.updatedAt = new Date().toISOString()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByTestId('progress-file').setInputFiles({ name: 'later.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(later)) })
   await expect(page.getByTestId('settings-message')).toContainText('Progress loaded: 1 comic brought up to date')
   await page.goBack()
   await expect(card(/Conan the Barbarian #1/)).toContainText('Page 4 of 11')

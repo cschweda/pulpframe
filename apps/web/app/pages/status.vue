@@ -31,7 +31,7 @@ async function check() {
         <p class="text-sm text-muted">
           Reading never needs a server: your comics and progress stay on this computer. The sync service only matters if you’ve turned on sync in Settings.
         </p>
-        <dl class="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm" data-testid="status-service">
+        <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm break-words" data-testid="status-service">
           <dt class="text-muted">Status</dt>
           <dd class="font-medium" data-testid="status-verdict">{{ verdict }}</dd>
           <template v-if="server.health.value">

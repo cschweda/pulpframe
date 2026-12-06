@@ -56,7 +56,7 @@ PulpFrame's reader is a static web app served from a DigitalOcean droplet. **Com
 The droplet also runs a few small services around the reader:
 
 - **Demo library** (Phase 1): four public-domain comics from 1940 to 1950, so you can try PulpFrame before connecting your own folders.
-- **Privacy-friendly analytics:** [Plausible](https://plausible.io/data-policy), on pulpframe.com only (never in the desktop app, on localhost or on other copies of PulpFrame). No cookies and no personal data; each report carries only the kind of page, with comic and library IDs and searches taken out.
+- **Privacy-friendly analytics:** [Plausible](https://plausible.io/data-policy), on pulpframe.com only (never in the desktop app, on localhost or on other copies of PulpFrame). No cookies and no personal data; each report carries only the kind of page from a fixed list, never the page's real address, and only page views and time on page.
 - **Sync** (Phase 5, opt-in): carries your reading progress between computers. It stores only encrypted progress data under an anonymous ID (it can't read it), never comic files. A status light at the top of each page shows whether it's up. Code: `apps/sync`, no dependencies.
 
 ## Privacy
@@ -66,8 +66,8 @@ PulpFrame has no accounts. The full note is the app's Privacy page ([pulpframe.c
 - **Your comics** are read where they are, on your own computer. They're never uploaded, and PulpFrame never changes them.
 - **Your libraries, covers, progress and settings** stay on your computer, in the browser's own storage or the desktop app's folder.
 - **Sync** is off unless you turn it on. It stores your reading progress encrypted with your sync code (the server can't read it), under an anonymous ID, with no name, email or password. **Delete synced progress…** in Settings removes it at once; a copy unchanged for 400 days is deleted too. The sync service remembers internet addresses in memory only, for about an hour, to limit abuse.
-- **Visitor counts** on pulpframe.com come from Plausible: no cookies, no personal data, and never what you read or search for. The desktop app has none.
-- **The server keeps no visitor logs**, only errors. The desktop app contacts pulpframe.com only when sync is on.
+- **Visitor counts** on pulpframe.com come from Plausible: no cookies, no personal data, and only the kind of page from a fixed list, never its real address, so never what you read or search for. The desktop app has none.
+- **The server keeps no visitor logs**, and notes only its own problems, not visits or sync requests. The desktop app contacts pulpframe.com only when sync is on, or when you ask on its Status page.
 
 ## Docs
 
@@ -121,6 +121,80 @@ Newest first. Each audit has two sides: a red team that attacks the app as it st
 
 <!-- Newest first. A new audit goes above this one as <details open>; take "open" off the one below it, so only the newest is expanded. -->
 <details open>
+<summary><strong>6 December 2026: red/blue audit 2, of sync, the website and the new features</strong> (38 findings: 36 fixed, 2 partly accepted)</summary>
+
+Four attackers went after what was new since the first audit:
+- **the sync service:** its storage, limits and HTTP handling;
+- **the sync client:** codes, encryption, merging and the progress file;
+- **the hosting:** the Nginx config, the Content Security Policy, the offline copy and the visitor counts;
+- **the new UI:** library removal, rescans, the status page and the reader's zoom.
+
+They ran every attack against the real code (the service and client under the unit tests, the app in Chromium, the Nginx config in a container) unless it says *reasoned*. The service and client fixes have unit tests that fail without them. The app fixes are covered by the browser tests in Chromium, Firefox and WebKit. The hosting fixes were checked against the config running in Nginx and against a production build.
+
+**The sync service** (now v0.2.0)
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| S1 | The per-address limits lived in memory and reset on every restart, and each address could create blobs without end. | High | Who owns each blob, and the limits, are kept in `state.json` and survive restarts; it's written when the service stops. |
+| S2 | One network could fill the whole service, and with it everyone's room to sync. | High | Each network (a /24, or a /48 for IPv6) gets at most 64 MB, 500 blobs and 600 requests a minute. New sync IDs may use only 90% of the space, so existing ones can always update. |
+| S3 | The free-space floor was checked only for new blobs, so updates could fill the disk. | Medium | Any write that grows a blob checks the floor. |
+| S4 | Expiry could delete a blob that had just been updated: the age was read outside the lock. | Medium | The age is read again inside the lock. |
+| S5 | A crash mid-write left `.tmp` files behind for ever. | Low | Left-over temporary files are removed at start-up. |
+| S6 | Anyone who knows a sync ID can replay an older copy, or delete it. | Low | Partly accepted. The ID is a hash of the code and never appears in a link. The web server no longer logs it, and the client now refuses a replayed copy (C7). |
+| S7 | A chunked upload over the size limit got no 413: the connection was cut. | Low | The rest of the body is read and dropped, so the refusal arrives. Refusals close the connection. |
+
+**The sync client and the progress file**
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| C1 | A blob of a few kB unpacked to gigabytes and froze the tab. | High | Unpacking stops at the progress file's limit; sealed blobs over 4 MB aren't opened. |
+| C2 | Junk entries could fill the synced file until every sync failed. | Medium | Only real fingerprints are taken in. If the file is still too big, only this catalog's comics are saved. |
+| C3 | Progress dated in the future won every merge for ever. | Medium | Future dates are cut to now. |
+| C4 | *Mark as unread* was undone by the next sync. | Medium | It's now a dated choice that syncs, and a newer one beats *finished*. |
+| C5 | Restoring a backup replaced this computer's sync code. | Medium | A backup no longer changes sync on this computer. |
+| C6 | A service that never answered left Sync hanging for ever. | Medium | Every request, answer included, has 30 seconds. |
+| C7 | An older copy, replayed, was merged as if new. | Medium | Each copy carries a revision; one older than this computer has seen is ignored and replaced. |
+| C8 | The service's error text was shown word for word, so it could put any message in Settings. | Low | Only PulpFrame's own messages are shown, one per status code. |
+| C9 | Two computers with the same time for a comic could swap places for ever. | Low | A tie goes to *finished*, then to the later page. |
+| C10 | Times were compared as text, so `10:00:00Z` beat `10:00:00.900Z`. | Low | Times are compared as times. |
+
+**The hosting**
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| H1 | The offline copy kept pages with an old security policy, because the service worker's page hashes were made before the policy was added. | Medium | The policy step updates the hashes too. |
+| H2 | The web server's error log recorded visitors' addresses and sync IDs, which the privacy page says never happens. | Medium | Missing and forbidden files aren't logged, and sync errors only when critical. |
+| H3 | The policy trusted all of plausible.io. | Low | Only its one script and its one reporting address. Trusting that script stays: hosting a copy here would bring in a licence PulpFrame can't use. |
+| H4 | Uppercase addresses got past the visitor counts' redaction. | Medium | Only the kind of page is sent, from a fixed list; anything else is "other". |
+| H5 | The visitor counts could report link clicks, downloads and forms, which the privacy page didn't mention. | Low | Turned off: only page views and time on page. The privacy page says so. |
+| H6 | The `.mjs` rule beat the dot-file rule and the demo's folder. | Medium | Rules reordered; `/sync/` and `/demo/` stop the search. |
+| H7 | The demo folder served any type of file as itself, so anything placed there could run. | Low | Only its JSON manifest; everything else is plain bytes. |
+| H8 | The policy blocked the inline script on Nuxt's error page. | Low | PulpFrame's own error page, with no inline script. |
+| H9 | HSTS left out subdomains; the privacy page forgot the desktop Status page's *Check again*; the service showed its exact uptime. | Low | All three fixed; uptime is now rough ("5h", "3d 2h"). |
+
+**The UI**
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| U1 | *Delete synced progress* during a sync: the running sync saved it all again. | High | Every change of code ends the running sync, which then touches nothing. Delete waits for it to end. |
+| U2 | *Turn off* during a sync showed sync as on. | Medium | Same fix as U1. |
+| U3 | A sync that never ended blocked Settings. | Medium | The 30 s limit (C6), and *Turn on* no longer waits for the first sync. |
+| U4, U5 | A status answer with odd fields (`systems: [null]`, an object for `uptime`) crashed the Status page and the light. | Medium | The answer is checked field by field. |
+| U6 | Very long text from the service stretched the page. | Low | Text is cut to 80 characters, at most 20 systems, and long words wrap. |
+| U7 | Removing a library while it was being scanned left half its comics behind. | Medium | Remove is disabled during that library's scan. |
+| U8 | A right-to-left override in a file name could reverse the text around it. | Low | Names are isolated with `<bdi>`. |
+| U9 | The remove dialog focused its X, and focus was lost after removing. | Low | Cancel is focused; afterwards, the main content. |
+| U10 | Sync codes accepted look-alike letters, and very long input. | Low | Codes are normalised, invisible characters dropped, anything else non-ASCII refused, and input over 1,000 characters refused. |
+| U11 | *Reasoned:* moving the page with the scroll bar didn't count as moving it, so the next zoom jumped to the top. | Low | Any scroll the reader makes counts. |
+| U12 | *Reasoned:* a failed remove left its dialog stuck, with no message. | Low | The error is shown in the dialog. |
+
+**What held up:** the encryption (AES-GCM with the ID bound in, keys from HKDF), path handling in the service, and the 160-bit codes, which can't be guessed. Also the Content Security Policy's hashes, and the reader's handling of hostile comics from the first audit.
+
+**Accepted:** S6 in part, and H3's trust in Plausible's one script. Someone with addresses in more than 64 networks could still fill the service; the space kept back for existing sync IDs means they keep syncing.
+
+</details>
+
+<details>
 <summary><strong>6 December 2026: red/blue audit of v0.1.1</strong> (32 findings: 31 fixed, 1 accepted)</summary>
 
 Four attackers, each told to be ruthless, went after one area each:

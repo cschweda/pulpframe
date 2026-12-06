@@ -33,9 +33,13 @@ const desktop = !!process.env.TAURI_ENV_PLATFORM
 const plausible = String.raw`if (location.hostname === 'pulpframe.com') {
   var s = document.createElement('script'); s.async = true; s.src = 'https://plausible.io/js/pa-_ckGgEvw0VSzSCebBtB-G.js'; document.head.appendChild(s);
   window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
-  /* Only the kind of page goes: no searches (?q=), no comic or library IDs. */
-  plausible.init({ transformRequest: function (p) {
-    p.u = p.u.split(/[?#]/)[0].replace(/\/(read|libraries)\/[^\/]+/, '/$1/_ID_'); return p
+  /* Only the kind of page goes, from a fixed list: no searches, no comic or library IDs, nothing
+     typed by hand (red/blue audit 2). Page views and time on page only: no link, download or form events. */
+  plausible.init({ outboundLinks: false, fileDownloads: false, formSubmissions: false, transformRequest: function (p) {
+    if (p.n !== 'pageview' && p.n !== 'engagement') return null
+    var u = new URL(p.u), first = u.pathname.toLowerCase().split('/')[1] || ''
+    var known = { '': '/', all: '/all', settings: '/settings', help: '/help', status: '/status', privacy: '/privacy', read: '/read/_ID_', libraries: '/libraries/_ID_' }
+    p.u = u.origin + (known.hasOwnProperty(first) ? known[first] : '/other'); delete p.p; return p
   } })
 }`
 // "Try the demo" adds the demo library where it's built, and the sample comic

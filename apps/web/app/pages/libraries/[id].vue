@@ -51,7 +51,7 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
           Rescan
         </UButton>
         <UButton icon="i-lucide-pencil" color="neutral" variant="ghost" @click="startRename">Rename</UButton>
-        <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" data-testid="library-remove" @click="libraryMenu.removing.value = lib.ref">Remove</UButton>
+        <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" :disabled="scanningThis" data-testid="library-remove" @click="libraryMenu.removing.value = lib.ref">Remove</UButton>
       </template>
     </template>
 
@@ -78,7 +78,7 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
       >
         <template #description>
           <ul class="mt-1 list-disc pl-5">
-            <li v-for="f in lastScan.failed.slice(0, 10)" :key="f.relPath"><span class="font-mono">{{ f.relPath }}</span>: {{ f.error }}</li>
+            <li v-for="f in lastScan.failed.slice(0, 10)" :key="f.relPath" class="break-all"><bdi class="font-mono">{{ f.relPath }}</bdi>: <bdi>{{ f.error }}</bdi></li>
           </ul>
           <p v-if="lastScan.failed.length > 10" class="mt-1">and {{ lastScan.failed.length - 10 }} more.</p>
           <p class="mt-2">The rest of the library is fine. Rescan to try these files again.</p>

@@ -8,6 +8,7 @@ import type { LibraryRef } from '@pulpframe/sources'
 
 const removing = ref<LibraryRef | null>(null)
 const busy = ref(false)
+const error = ref('')
 
 export function useLibraryMenu() {
   const cat = useCatalog()
@@ -25,7 +26,12 @@ export function useLibraryMenu() {
           disabled: !!cat.scanning.value || lib.access !== 'granted', onSelect: () => { void cat.scan(lib.ref) },
         },
       ],
-      [{ label: 'Remove library…', icon: 'i-lucide-trash-2', color: 'error', description: 'Your comic files stay on your disk', onSelect: () => { removing.value = lib.ref } }],
+      [{
+        label: 'Remove library…', icon: 'i-lucide-trash-2', color: 'error',
+        // Not while it's being scanned (red/blue audit 2).
+        description: cat.scanning.value?.libraryId === id ? 'Wait for the scan to finish' : 'Your comic files stay on your disk',
+        disabled: cat.scanning.value?.libraryId === id, onSelect: () => { error.value = ''; removing.value = lib.ref },
+      }],
     ]
   }
 
@@ -33,14 +39,20 @@ export function useLibraryMenu() {
     const ref = removing.value
     if (!ref) return
     busy.value = true
+    error.value = ''
     try {
       await cat.removeLibrary(ref)
       removing.value = null
       if (router.currentRoute.value.path === `/libraries/${ref.id}`) await navigateTo('/')
+      // Focus somewhere sensible, not the page's body (red/blue audit 2).
+      await nextTick()
+      document.getElementById('main')?.focus()
+    } catch (e) {
+      error.value = `It couldn’t be removed: ${(e as Error).message}.`
     } finally {
       busy.value = false
     }
   }
 
-  return { items, removing, busy, confirmRemove }
+  return { items, removing, busy, error, confirmRemove }
 }

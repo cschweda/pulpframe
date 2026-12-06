@@ -31,9 +31,9 @@ async function probe() {
       return down()
     }
     if (!res.ok) return res.status >= 500 ? down() : unknown()
-    const h = await res.json().catch(() => null) as Health | null
-    if (h && (h.status === 'ok' || h.status === 'degraded') && Array.isArray(h.systems)) {
-      health.value = { ...h, degraded: Array.isArray(h.degraded) ? h.degraded : [] }
+    const h = checkHealth(await res.json().catch(() => null))
+    if (h) {
+      health.value = h
       status.value = h.status
       failures = 0
     } else {
@@ -45,6 +45,22 @@ async function probe() {
     probing = false
   }
 }
+/**
+ * The health check's answer, checked field by field: only short strings, at
+ * most 20 systems, so a broken or hostile answer can't break or stretch the
+ * page (red/blue audit 2). Null if it isn't a health report.
+ */
+export function checkHealth(j: unknown): Health | null {
+  if (!j || typeof j !== 'object') return null
+  const h = j as Record<string, unknown>
+  if ((h.status !== 'ok' && h.status !== 'degraded') || !Array.isArray(h.systems)) return null
+  const text = (v: unknown) => typeof v === 'string' ? (v.length > 80 ? `${v.slice(0, 80)}…` : v) : ''
+  const systems = h.systems.slice(0, 20).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && typeof (x as Record<string, unknown>).label === 'string')
+    .map((x, i) => ({ id: `${i}-${text(x.id)}`, label: text(x.label), ok: typeof x.ok === 'boolean' ? x.ok : null, state: text(x.state) }))
+  const degraded = Array.isArray(h.degraded) ? h.degraded.slice(0, 20).filter(d => typeof d === 'string').map(text) : []
+  return { status: h.status, version: text(h.version), uptime: text(h.uptime), systems, degraded }
+}
+
 function down() {
   status.value = 'down'
   health.value = null
