@@ -5,5 +5,6 @@
       <NuxtPage />
     </NuxtLayout>
     <ComicDeleteDialog />
+    <LibraryRemoveDialog />
   </UApp>
 </template>

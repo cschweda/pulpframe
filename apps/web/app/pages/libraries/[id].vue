@@ -32,14 +32,7 @@ async function saveRename() {
   renaming.value = false
 }
 
-// Remove
-const confirming = ref(false)
-async function remove() {
-  if (!lib.value) return
-  await cat.removeLibrary(lib.value.ref)
-  confirming.value = false
-  await navigateTo('/')
-}
+const libraryMenu = useLibraryMenu()
 
 const credits = ref<string[]>([])
 watch(lib, async (l) => { credits.value = l ? await cat.credits(l.ref) : [] }, { immediate: true })
@@ -58,7 +51,7 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
           Rescan
         </UButton>
         <UButton icon="i-lucide-pencil" color="neutral" variant="ghost" @click="startRename">Rename</UButton>
-        <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" @click="confirming = true">Remove</UButton>
+        <UButton icon="i-lucide-trash-2" color="neutral" variant="ghost" data-testid="library-remove" @click="libraryMenu.removing.value = lib.ref">Remove</UButton>
       </template>
     </template>
 
@@ -80,12 +73,15 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
       <UAlert
         v-if="lastScan?.failed.length" class="mb-4" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
         :title="`${lastScan.failed.length} ${lastScan.failed.length === 1 ? 'file' : 'files'} couldn't be read`"
-        data-testid="scan-failures"
+        data-testid="scan-failures" close
+        @update:open="v => { if (!v) cat.dismissLastScan() }"
       >
         <template #description>
           <ul class="mt-1 list-disc pl-5">
             <li v-for="f in lastScan.failed.slice(0, 10)" :key="f.relPath"><span class="font-mono">{{ f.relPath }}</span>: {{ f.error }}</li>
           </ul>
+          <p v-if="lastScan.failed.length > 10" class="mt-1">and {{ lastScan.failed.length - 10 }} more.</p>
+          <p class="mt-2">The rest of the library is fine. Rescan to try these files again.</p>
         </template>
       </UAlert>
       <p v-if="!issues.length && !scanningThis" class="py-12 text-center text-muted">No comics found in this folder yet.</p>
@@ -110,11 +106,5 @@ const lastScanned = computed(() => lib.value?.lastScannedAt ? new Date(lib.value
       </template>
     </UModal>
 
-    <UModal v-model:open="confirming" :title="`Remove “${lib?.ref.name}”?`" description="PulpFrame forgets this folder. Your comic files aren't touched, and your reading progress is kept in case you add the folder again.">
-      <template #footer>
-        <UButton color="neutral" variant="ghost" @click="confirming = false">Cancel</UButton>
-        <UButton color="error" @click="remove">Remove library</UButton>
-      </template>
-    </UModal>
   </AppPanel>
 </template>

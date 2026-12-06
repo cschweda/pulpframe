@@ -20,6 +20,9 @@ test('add a library, scan it, browse covers, rename and remove it', async ({ pag
   await expect(page).toHaveURL(/\/libraries\//)
   await expect(page.getByTestId('library-summary')).toContainText('3 comics', { timeout: 60_000 })
   await expect(page.getByTestId('scan-failures')).toContainText('Broken 001.cbz')
+  // The list of files that couldn't be read can be put away.
+  await page.getByTestId('scan-failures').getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByTestId('scan-failures')).toBeHidden()
   const grid = page.getByRole('grid', { name: 'Comics in app-e2e-library' })
   await expect(grid.getByTestId('cover-card')).toHaveText([
     /Conan the Barbarian #1 \(1970\)/,
@@ -51,11 +54,30 @@ test('add a library, scan it, browse covers, rename and remove it', async ({ pag
   await gotoApp(page, page.url())
   await expect(page.getByRole('list', { name: 'Recently added' }).getByTestId('cover-card')).toHaveCount(3, { timeout: 20_000 })
 
-  // Remove: back to the empty home.
-  await page.getByTestId('library-nav').getByRole('link', { name: /War and sword/ }).click()
-  await page.getByRole('button', { name: 'Remove' }).click()
-  await page.getByRole('button', { name: 'Remove library' }).click()
+  // The library page's Remove asks first; Cancel keeps the library.
+  const navLink = page.getByTestId('library-nav').getByRole('link', { name: /War and sword/ })
+  await navLink.click()
+  await page.getByTestId('library-remove').click()
+  await expect(page.getByRole('dialog')).toContainText('Remove “War and sword”?')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+
+  // The sidebar's library menu, from the keyboard (Shift+F10) and by right-click.
+  await navLink.focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(page.getByRole('menu')).toContainText('Rescan')
+  await page.keyboard.press('Escape')
+  await page.getByRole('link', { name: 'Home' }).first().click()
+  await navLink.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Rescan/ }).click()
+  await expect(page.getByTestId('announce')).toContainText(/War and sword: 3 comics/, { timeout: 30_000 })
+
+  // Remove from the menu: the library goes, its comics with it, back to the empty home.
+  await navLink.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /Remove library/ }).click()
+  await page.getByTestId('library-remove-confirm').click()
   await expect(page.getByTestId('empty-home')).toBeVisible()
+  await expect(page.getByTestId('library-nav')).not.toContainText('War and sword')
 })
 
 test('browse: group, search, filter, arrow keys, continue reading', async ({ page }) => {

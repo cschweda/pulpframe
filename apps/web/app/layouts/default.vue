@@ -16,6 +16,7 @@ const libraryItems = computed<NavigationMenuItem[]>(() => cat.libraries.value.ma
   label: l.ref.name,
   icon: l.ref.kind === 'http' ? 'i-lucide-globe' : l.access === 'granted' ? 'i-lucide-folder' : 'i-lucide-folder-lock',
   to: `/libraries/${l.ref.id}`,
+  'aria-keyshortcuts': 'Shift+F10',
   badge: l.count ? String(l.count) : undefined,
 })))
 const footer = computed<NavigationMenuItem[]>(() => [
@@ -24,6 +25,28 @@ const footer = computed<NavigationMenuItem[]>(() => [
   { label: 'Status', icon: 'i-lucide-activity', to: '/status' },
   { label: 'Phase 0 spike', icon: 'i-lucide-flask-conical', to: '/spike' },
 ])
+
+// The library menu: right-click a library in the sidebar, or Shift+F10 or the Menu key on it.
+const libraryMenu = useLibraryMenu()
+const menuFor = ref('')
+const libraryMenuItems = computed(() => menuFor.value ? libraryMenu.items(menuFor.value) : [])
+function libraryAt(e: Event): string {
+  const a = (e.target as HTMLElement | null)?.closest?.('a[href^="/libraries/"]')
+  return a ? decodeURIComponent(a.getAttribute('href')!.slice('/libraries/'.length)) : ''
+}
+function onLibraryContextMenu(e: MouseEvent) {
+  menuFor.value = libraryAt(e)
+  // Not on a library: leave the browser's own menu alone.
+  if (!menuFor.value) e.stopPropagation()
+}
+function onLibraryKeydown(e: KeyboardEvent) {
+  if (!(e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) return
+  const a = (e.target as HTMLElement).closest?.('a[href^="/libraries/"]') as HTMLElement | null
+  if (!a) return
+  e.preventDefault()
+  const r = a.getBoundingClientRect()
+  a.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.bottom }))
+}
 
 const adding = ref(false)
 async function add() {
@@ -54,7 +77,13 @@ async function add() {
         <nav aria-labelledby="libraries-heading" class="mt-4">
           <h2 v-if="!collapsed" id="libraries-heading" class="mb-1 px-2.5 text-xs font-semibold uppercase tracking-wide text-muted">Libraries</h2>
           <h2 v-else id="libraries-heading" class="sr-only">Libraries</h2>
-          <UNavigationMenu :collapsed="collapsed" :items="libraryItems" orientation="vertical" data-testid="library-nav" />
+          <UContextMenu :items="libraryMenuItems">
+            <div>
+              <div @contextmenu.capture="onLibraryContextMenu" @keydown="onLibraryKeydown">
+                <UNavigationMenu :collapsed="collapsed" :items="libraryItems" orientation="vertical" data-testid="library-nav" />
+              </div>
+            </div>
+          </UContextMenu>
           <UButton
             class="mt-1 justify-start text-muted" color="neutral" variant="ghost" icon="i-lucide-folder-plus" block :square="collapsed"
             :label="collapsed ? undefined : 'Add a library…'" :aria-label="collapsed ? 'Add a library' : undefined"

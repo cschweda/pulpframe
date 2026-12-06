@@ -34,6 +34,7 @@ const gridKeys = [
   ['Page Up, Page Down', 'A screen up or down'],
   ['Enter', 'Open the comic'],
   ['Shift+F10, Menu key', 'The cover’s menu: mark read, remove, delete'],
+  ['Shift+F10 on a library', 'The library’s menu: rescan, remove'],
 ]
 </script>
 
@@ -65,10 +66,10 @@ const gridKeys = [
 
       <section id="libraries" aria-labelledby="libraries-h" class="help-section">
         <h2 id="libraries-h">Libraries and folders</h2>
-        <p>A library is one folder. Add as many as you like: one for comics and one for pulps, say. Each library's page has <strong>Rescan</strong>, <strong>Rename</strong> and <strong>Remove</strong>.</p>
+        <p>A library is one folder. Add as many as you like: one for comics and one for pulps, say. Each library's page has <strong>Rescan</strong>, <strong>Rename</strong> and <strong>Remove</strong>. Right-click a library in the sidebar (or press <kbd>Shift</kbd>+<kbd>F10</kbd> on it) to rescan or remove it from anywhere.</p>
         <ul>
           <li><strong>Rescan</strong> looks for new, changed, moved and deleted files. Comics that haven't changed aren't read again, so a rescan is quick.</li>
-          <li><strong>Remove</strong> only takes the library out of PulpFrame. Your files are never touched, and your place in each comic is kept, so adding the folder again brings it all back.</li>
+          <li><strong>Remove</strong> only takes the library out of PulpFrame: its comics, covers and scan results. Your files are never touched, and your place in each comic is kept, so adding the folder again brings it all back.</li>
           <li>Moved or renamed a file? PulpFrame recognizes a comic by its content, not its name, so your progress follows it.</li>
           <li>A file that can't be read (damaged, or not really a comic) is listed after the scan with the reason. The rest of the library still works.</li>
           <li>Right-click a cover (or press <kbd>Shift</kbd>+<kbd>F10</kbd>) for its menu: open it, mark it read or unread, or remove it.</li>

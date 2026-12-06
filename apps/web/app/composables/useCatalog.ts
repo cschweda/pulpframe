@@ -202,6 +202,11 @@ async function renameLibrary(ref: LibraryRef, name: string) {
 }
 
 /** Forget a library. Its files are never touched; progress stays under each comic's fingerprint. */
+/** Put away the last scan's report (its list of files that couldn't be read). */
+function dismissLastScan() {
+  lastScan.value = null
+}
+
 async function removeLibrary(ref: LibraryRef) {
   await need().exec(`DELETE FROM library WHERE id = ?`, [ref.id])
   await sourceFor(ref).remove(ref)
@@ -350,7 +355,7 @@ export function useCatalog() {
   return {
     db: readonly(db), dbError: readonly(dbError), libraries: readonly(libraries), scanning: readonly(scanning),
     lastScan: readonly(lastScan), version: readonly(version), announcement: readonly(announcement),
-    folderMode, folderPaths: readonly(folderPaths), start, scan, changed, exportProgressFile, importProgressFile, hideComic, hiddenCount, showHidden, canDeleteFile, deleteComicFile, setRead, addLibrary, addDemo, credits, renameLibrary, removeLibrary, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
+    folderMode, folderPaths: readonly(folderPaths), start, scan, changed, exportProgressFile, importProgressFile, hideComic, hiddenCount, showHidden, canDeleteFile, deleteComicFile, setRead, addLibrary, addDemo, credits, renameLibrary, removeLibrary, dismissLastScan, reconnect, pickAgain, takeOver, refreshLibraries, announce, exportBackup, importBackup, download,
     store: () => store,
     sourceFor,
     reader: getReader,
